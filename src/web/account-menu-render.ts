@@ -1,4 +1,6 @@
-import type { AdminOverview, AuthenticatedUserView, RoomView } from "../server/protocol.js";
+import type { AdminOverview, AuthenticatedUserView } from "../server/protocol.js";
+import { escapeHtml } from "./html.js";
+import { formatWon, getLocaleTag, tr } from "./preferences.js";
 
 interface RenderSpectateMenuPanelArgs {
   canWatch: boolean;
@@ -28,61 +30,31 @@ export function renderSpectateMenuPanelView(args: RenderSpectateMenuPanelArgs): 
 
   return `
     <section class="panel home-mode-panel">
-      <div class="section-kicker">
-        <span class="eyebrow">Spectate</span>
-        <h2>관전</h2>
-      </div>
-      <p class="panel-copy">관전자와 기권자는 모든 카드를 볼 수 있습니다. 관리자는 특정 방을 실시간으로 감시하되 게임에는 개입하지 않습니다.</p>
-      <div class="home-mode-card-row">
-        <article class="score-card">
-          <h4>Current Room</h4>
-          <p class="score-line"><strong>${currentRoomId ?? "no room"}</strong></p>
-        </article>
-        <article class="score-card">
-          <h4>Visibility</h4>
-          <p class="score-line"><strong>spectators see all cards</strong></p>
-        </article>
-        <article class="score-card">
-          <h4>Live Rooms</h4>
-          <p class="score-line"><strong>${activeRooms.length}</strong></p>
-          <p class="score-line muted">${activeRooms.filter((room) => room.inProgress).length} in progress</p>
-        </article>
-      </div>
+      <h2>${tr("대전방에서 관전하기", "Как наблюдать за игрой")}</h2>
+      <p class="panel-copy">${tr(
+        "6~7명이 모인 방에서 기권하면 이번 판을 관전할 수 있어요. 관전 중에는 참가자의 손패와 더미를 볼 수 있어요.",
+        "В комнате на 6–7 человек можно пропустить раунд и наблюдать за игрой. Зрителям видны карты игроков и колода."
+      )}</p>
       ${
         !canWatch
           ? ""
           : `
             <div class="admin-grid">
               <article class="score-card admin-panel-card">
-                <h4>Admin Watch</h4>
+                <h4>${tr("관리자 관전", "Просмотр для администратора")}</h4>
+                ${currentRoomId === null ? "" : `<p class="panel-copy">${tr("관전 중인 방", "Вы наблюдаете за комнатой")} <strong>${escapeHtml(currentRoomId)}</strong></p>`}
                 <label class="field compact">
-                  <span>Room ID</span>
-                  <input id="admin-watch-room-id" type="text" value="${watchRoomIdInput}" />
+                  <span>${tr("방 이름", "Название комнаты")}</span>
+                  <input id="admin-watch-room-id" type="text" value="${escapeHtml(watchRoomIdInput)}" />
                 </label>
                 <div class="button-row compact-button-row">
-                  <button id="admin-watch-room" class="primary-button">Watch Room</button>
-                  <button id="admin-stop-watch-room" class="secondary-button">Stop Watching</button>
+                  <button id="admin-watch-room" class="primary-button">${tr("관전 시작", "Начать просмотр")}</button>
+                  <button id="admin-stop-watch-room" class="secondary-button">${tr("관전 종료", "Закончить просмотр")}</button>
                 </div>
               </article>
               <article class="score-card admin-panel-card">
-                <h4>Quick Watch</h4>
-                ${
-                  activeRooms.length === 0
-                    ? `<p class="panel-copy">No active rooms right now.</p>`
-                    : `
-                      <div class="admin-room-list">
-                        ${activeRooms.map((room) => `
-                          <div class="admin-room-item">
-                            <div>
-                              <strong>${room.roomId}</strong>
-                              <p class="panel-copy">${room.hostName ?? "no host"} · ${room.playerCount} players · ${room.inProgress ? "in progress" : "idle"}</p>
-                            </div>
-                            <button class="secondary-button admin-watch-room-quick" data-room-id="${room.roomId}">Watch</button>
-                          </div>
-                        `).join("")}
-                      </div>
-                    `
-                }
+                <h4>${tr("관전할 수 있는 방", "Комнаты для просмотра")}</h4>
+                ${renderWatchRooms(activeRooms)}
               </article>
             </div>
           `
@@ -108,60 +80,56 @@ export function renderSettingsMenuPanelView(args: RenderSettingsMenuPanelArgs): 
 
   return `
     <section class="panel home-mode-panel">
-      <div class="section-kicker">
-        <span class="eyebrow">Settings</span>
-        <h2>계정 및 설정</h2>
-      </div>
-      <p class="panel-copy">공개 정보는 이름만 노출됩니다. 잔고와 계정 정보는 본인 또는 관리자만 볼 수 있습니다.</p>
+      <h2>${tr("내 계정", "Мой аккаунт")}</h2>
       <div class="home-mode-card-row">
         <article class="score-card">
-          <h4>Account</h4>
-          <p class="score-line"><strong>${viewer?.name ?? "-"}</strong></p>
-          <p class="score-line muted">ID: ${viewer?.userId ?? "-"}</p>
+          <h4>${tr("계정", "Аккаунт")}</h4>
+          <p class="score-line"><strong>${escapeHtml(viewer?.name ?? "-")}</strong></p>
+          <p class="score-line muted">${tr("아이디", "Логин")} ${escapeHtml(viewer?.userId ?? "-")}</p>
         </article>
         <article class="score-card">
-          <h4>Balance</h4>
-          <p class="score-line"><strong>${viewer?.balance.toLocaleString() ?? "0"} KRW</strong></p>
+          <h4>${tr("보유금", "Баланс")}</h4>
+          <p class="score-line"><strong>${formatWon(viewer?.balance ?? 0)}</strong></p>
         </article>
         <article class="score-card">
-          <h4>Reconnect</h4>
-          <p class="score-line"><strong>${shouldReconnect ? "enabled" : "disabled"}</strong></p>
+          <h4>${tr("자동 재연결", "Автоподключение")}</h4>
+          <p class="score-line"><strong>${shouldReconnect ? tr("켜짐", "Включено") : tr("꺼짐", "Выключено")}</strong></p>
         </article>
         <article class="score-card">
-          <h4>Role</h4>
-          <p class="score-line"><strong>${viewer?.role ?? "player"}</strong></p>
+          <h4>${tr("권한", "Роль")}</h4>
+          <p class="score-line"><strong>${getRoleLabel(viewer?.role ?? "player")}</strong></p>
         </article>
       </div>
       <div class="admin-grid">
         <article class="score-card admin-panel-card">
-          <h4>Public Profile</h4>
+          <h4>${tr("공개 프로필", "Публичный профиль")}</h4>
           <label class="field compact">
-            <span>Public Name</span>
-            <input id="settings-display-name" type="text" value="${displayNameInput}" />
+            <span>${tr("게임에서 표시할 이름", "Имя в игре")}</span>
+            <input id="settings-display-name" type="text" value="${escapeHtml(displayNameInput)}" />
           </label>
           <div class="button-row compact-button-row">
-            <button id="settings-set-display-name" class="secondary-button" ${canUpdateDisplayName ? "" : "disabled"}>Save Name</button>
+            <button id="settings-set-display-name" class="secondary-button" ${canUpdateDisplayName ? "" : "disabled"}>${tr("이름 저장", "Сохранить имя")}</button>
           </div>
         </article>
       </div>
       <div class="button-row compact-button-row">
-        <button id="auth-logout-settings" class="secondary-button">Logout</button>
+        <button id="auth-logout-settings" class="secondary-button">${tr("로그아웃", "Выйти из аккаунта")}</button>
       </div>
       <div class="admin-grid">
         <article class="score-card admin-panel-card">
-          <h4>Wallet History</h4>
+          <h4>${tr("보유금 내역", "История баланса")}</h4>
           <div class="admin-ledger-list">
             ${
               balanceLedger.length === 0
-                ? `<p class="panel-copy">No balance changes yet.</p>`
+                ? `<p class="panel-copy">${tr("아직 보유금 변동 내역이 없어요.", "Баланс ещё не менялся.")}</p>`
                 : balanceLedger.map((entry) => `
                     <div class="admin-room-item">
                       <div>
-                        <strong>${entry.amount >= 0 ? "+" : ""}${entry.amount.toLocaleString()} KRW</strong>
-                        <p class="panel-copy">${entry.reason}</p>
-                        <p class="panel-copy muted">${new Date(entry.timestamp).toLocaleString()}</p>
+                        <strong>${formatWon(entry.amount, "always")}</strong>
+                        <p class="panel-copy">${escapeHtml(getLedgerReason(entry.reason))}</p>
+                        <p class="panel-copy muted">${new Date(entry.timestamp).toLocaleString(getLocaleTag())}</p>
                       </div>
-                      <strong>${entry.balanceAfter.toLocaleString()} KRW</strong>
+                      <strong>${formatWon(entry.balanceAfter)}</strong>
                     </div>
                   `).join("")
             }
@@ -174,63 +142,47 @@ export function renderSettingsMenuPanelView(args: RenderSettingsMenuPanelArgs): 
           : `
             <section class="panel home-mode-panel">
               <div class="section-kicker">
-                <span class="eyebrow">Admin</span>
-                <h2>관리자 도구</h2>
+                <h2>${tr("관리자 도구", "Управление игрой")}</h2>
               </div>
               <div class="home-mode-card-row">
                 <article class="score-card">
-                  <h4>자산 조정</h4>
+                  <h4>${tr("보유금 조정", "Изменить баланс")}</h4>
                   <label class="field compact">
-                    <span>Target ID</span>
-                    <input id="admin-balance-user-id" type="text" value="${adminBalanceUserId}" />
+                    <span>${tr("대상 아이디", "Логин игрока")}</span>
+                    <input id="admin-balance-user-id" type="text" value="${escapeHtml(adminBalanceUserId)}" />
                   </label>
                   <label class="field compact">
-                    <span>Amount</span>
-                    <input id="admin-balance-amount" type="number" value="${adminBalanceAmount}" />
+                    <span>${tr("조정 금액", "Сумма изменения")}</span>
+                    <input id="admin-balance-amount" type="number" value="${escapeHtml(adminBalanceAmount)}" />
                   </label>
                   <div class="button-row compact-button-row">
-                    <button id="admin-adjust-balance" class="primary-button">Apply</button>
-                    <button id="admin-refresh-overview" class="secondary-button">Refresh</button>
+                    <button id="admin-adjust-balance" class="primary-button">${tr("적용", "Применить")}</button>
+                    <button id="admin-refresh-overview" class="secondary-button">${tr("새로고침", "Обновить")}</button>
                   </div>
                 </article>
                 <article class="score-card">
-                  <h4>Active Rooms</h4>
-                  <p class="score-line"><strong>${adminOverview?.activeRooms.length ?? 0}</strong></p>
-                  <p class="score-line muted">${adminOverview?.activeRooms.map((room) => `${room.roomId} (${room.playerCount})`).join(", ") ?? "no rooms"}</p>
+                  <h4>${tr("열린 방", "Открытые комнаты")}</h4>
+                  <p class="score-line"><strong>${activeRooms.length}</strong></p>
                 </article>
               </div>
               <div class="admin-grid">
                 <article class="score-card admin-panel-card">
-                  <h4>Quick Watch</h4>
-                  <div class="admin-room-list">
-                    ${
-                      activeRooms.length === 0
-                        ? `<p class="panel-copy">No active rooms.</p>`
-                        : activeRooms.map((room) => `
-                            <div class="admin-room-item">
-                              <div>
-                                <strong>${room.roomId}</strong>
-                                <p class="panel-copy">${room.hostName ?? "no host"} · ${room.playerCount} players · ${room.inProgress ? "in progress" : "idle"}</p>
-                              </div>
-                              <button class="secondary-button admin-watch-room-quick" data-room-id="${room.roomId}">Watch</button>
-                            </div>
-                          `).join("")
-                    }
-                  </div>
+                  <h4>${tr("관전", "Просмотр игр")}</h4>
+                  ${renderWatchRooms(activeRooms)}
                 </article>
                 <article class="score-card admin-panel-card">
-                  <h4>User Ledger</h4>
+                  <h4>${tr("유저별 잔액", "Баланс игроков")}</h4>
                   <div class="admin-ledger-list">
                     ${
                       users.length === 0
-                        ? `<p class="panel-copy">No users loaded.</p>`
+                        ? `<p class="panel-copy">${tr("표시할 계정이 없어요.", "Нет аккаунтов для отображения.")}</p>`
                         : users.map((user) => `
                             <div class="admin-room-item">
                               <div>
-                                <strong>${user.name}</strong>
-                                <p class="panel-copy">${user.userId} · ${user.role}</p>
+                                <strong>${escapeHtml(user.name)}</strong>
+                                <p class="panel-copy">${escapeHtml(user.userId)} · ${getRoleLabel(user.role)}</p>
                               </div>
-                              <strong>${user.balance.toLocaleString()} KRW</strong>
+                              <strong>${formatWon(user.balance)}</strong>
                             </div>
                           `).join("")
                     }
@@ -239,12 +191,12 @@ export function renderSettingsMenuPanelView(args: RenderSettingsMenuPanelArgs): 
               </div>
               <div class="admin-grid">
                 <article class="score-card admin-panel-card">
-                  <h4>Audit Trail</h4>
+                  <h4>${tr("활동 기록", "Журнал событий")}</h4>
                   <div class="admin-audit-list">
                     ${
                       auditLog.length === 0
-                        ? `<p class="panel-copy">No audit entries yet.</p>`
-                        : auditLog.map((entry) => `<div class="admin-audit-entry">${entry}</div>`).join("")
+                        ? `<p class="panel-copy">${tr("아직 기록된 활동이 없어요.", "Событий пока нет.")}</p>`
+                        : auditLog.map((entry) => `<div class="admin-audit-entry">${escapeHtml(getAuditMessage(entry))}</div>`).join("")
                     }
                   </div>
                 </article>
@@ -254,4 +206,71 @@ export function renderSettingsMenuPanelView(args: RenderSettingsMenuPanelArgs): 
       }
     </section>
   `;
+}
+
+function renderWatchRooms(rooms: AdminOverview["activeRooms"]): string {
+  if (rooms.length === 0) {
+    return `<p class="panel-copy">${tr("지금 열린 방이 없어요.", "Сейчас нет открытых комнат.")}</p>`;
+  }
+
+  return `
+    <div class="admin-room-list">
+      ${rooms.map((room) => `
+        <div class="admin-room-item">
+          <div>
+            <strong>${escapeHtml(room.roomId)}</strong>
+            <p class="panel-copy">
+              ${escapeHtml(room.hostName ?? tr("방장 미정", "Без хозяина"))} ·
+              ${tr(`${room.playerCount}명`, `Игроков ${room.playerCount}`)} ·
+              ${room.inProgress ? tr("대전 중", "Игра идёт") : tr("참가 대기", "Ожидание игроков")}
+            </p>
+          </div>
+          <button class="secondary-button admin-watch-room-quick" data-room-id="${escapeHtml(room.roomId)}">${tr("관전", "Смотреть")}</button>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function getRoleLabel(role: AuthenticatedUserView["role"]): string {
+  return role === "admin" ? tr("관리자", "Администратор") : tr("플레이어", "Игрок");
+}
+
+function getLedgerReason(reason: string): string {
+  if (reason === "Round settlement") {
+    return tr("라운드 정산", "Расчёт за раунд");
+  }
+
+  const adminAdjustment = /^Admin adjustment by (.+)$/.exec(reason);
+  if (adminAdjustment !== null) {
+    const adminId = adminAdjustment[1];
+    return tr(`관리자 ${adminId}의 보유금 조정`, `Баланс изменил администратор ${adminId}`);
+  }
+
+  return reason;
+}
+
+const auditMessages: ReadonlyArray<readonly [RegExp, (...details: string[]) => string]> = [
+  [/^User (.+) signed up\.$/, (id) => tr(`${id} 님이 가입했어요.`, `Регистрация игрока ${id}.`)],
+  [/^User (.+) logged in\.$/, (id) => tr(`${id} 님이 로그인했어요.`, `Вход в аккаунт ${id}.`)],
+  [/^User (.+) logged out\.$/, (id) => tr(`${id} 님이 로그아웃했어요.`, `Выход из аккаунта ${id}.`)],
+  [/^User (.+) updated their public name to (.+)\.$/, (id, name) => tr(`${id} 님이 공개 이름을 ${name}(으)로 바꿨어요.`, `Новое имя игрока ${id} — ${name}.`)],
+  [/^Admin (.+) adjusted (.+) by (.+)\.$/, (admin, id, amount) => tr(`관리자 ${admin} 님이 ${id} 님의 보유금을 ${amount}원 조정했어요.`, `Администратор ${admin} изменил баланс игрока ${id} на ${amount} ₩.`)],
+  [/^Round settlement applied: (.+)\.$/, (result) => tr(`라운드 정산 완료 (${result})`, `Расчёт за раунд выполнен (${result})`)],
+  [/^Test bot (.+) provisioned\.$/, (id) => tr(`테스트 봇 ${id}을(를) 준비했어요.`, `Создан тестовый бот ${id}.`)],
+  [/^Purged player accounts: (.+)\.$/, (ids) => tr(`플레이어 계정을 삭제했어요 (${ids}).`, `Удалены аккаунты игроков (${ids}).`)],
+  [/^Server state reset to admin-only baseline\. Removed players: (.+)\.$/, (ids) => tr(`서버를 초기화하고 플레이어를 삭제했어요 (${ids}).`, `Состояние сервера сброшено, удалены игроки (${ids}).`)],
+  [/^Server state reset to admin-only baseline\.$/, () => tr("관리자 계정만 남기고 서버를 초기화했어요.", "Состояние сервера сброшено до аккаунта администратора.")],
+  [/^Default admin account seeded\.$/, () => tr("기본 관리자 계정을 만들었어요.", "Создан аккаунт администратора по умолчанию.")],
+  [/^Expired stale sessions: (.+)\.$/, (ids) => tr(`오래된 세션이 만료됐어요 (${ids}).`, `Срок действия старых сеансов истёк (${ids}).`)]
+];
+
+function getAuditMessage(entry: string): string {
+  for (const [pattern, translate] of auditMessages) {
+    const match = pattern.exec(entry);
+    if (match !== null) {
+      return translate(...match.slice(1));
+    }
+  }
+  return entry;
 }

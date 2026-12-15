@@ -1,0 +1,46 @@
+:root {
+  color-scheme: light;
+  --preferences-bg: #fffdf7;
+  --preferences-hover: #eeeadf;
+  --preferences-line: #c8c2b2;
+  --preferences-text: #202c26;
+  --preferences-active: #e1eadc;
+  --preferences-focus: #a23528;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --preferences-bg: #202d26;
+  --preferences-hover: #304037;
+  --preferences-line: #53675a;
+  --preferences-text: #f1ede1;
+  --preferences-active: #3b5947;
+  --preferences-focus: #ffce8e;
+}
+
+.display-preferences {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+
+.display-preferences :is(select, button) {
+  font: inherit;
+  font-size: .85rem;
+  min-height: 44px;
+  border: 1px solid var(--preferences-line);
+  border-radius: 9px;
+  background-color: var(--preferences-bg);
+  color: var(--preferences-text);
+  cursor: pointer;
+}
+
+.display-preferences select { padding-inline: 8px; }
+.display-preferences button { width: 44px; padding: 0; font-size: 1.12rem; }
+.display-preferences :is(select, button):hover { background-color: var(--preferences-hover); }
+.display-preferences button[aria-pressed="true"] { background-color: var(--preferences-active); }
+.display-preferences :is(select, button):focus-visible {
+  outline: 2px solid var(--preferences-focus);
+  outline-offset: 2px;
+}

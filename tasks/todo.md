@@ -1,5 +1,50 @@
 # Todo
 
+## Oracle Cloud rollout
+
+- [ ] Verify the OCI deployment target and access.
+- [x] Prepare the production build and protect the bootstrap administrator before opening the service.
+- [ ] Deploy the release and verify the deployed game and health endpoint.
+
+### Review
+
+- Verified the production build, 106 unit tests, and four Chromium E2E tests. The administrator test checks that production rejects the development password and updates a legacy store while preserving player data.
+
+## Russian language and dark mode
+
+- [x] Share persistent Korean/Russian and light/dark controls across the online client and calculator.
+- [x] Localize the player flows, feedback, round results, and calculator without changing the room protocol or scoring.
+- [x] Verify the Russian desktop and mobile layouts, in-game switching, and restored preferences in Chromium.
+
+### Review
+
+- Russian browser locales start in Russian. Players can change language and theme from either page, and both preferences persist across reloads and navigation.
+- The production build, 105 unit tests, and 4 Chromium E2E tests passed. A full five-player round also reached settlement and rematch in Russian dark mode.
+- The additional strict browser type check reports the same 15 pre-existing errors as before this change.
+
+## Captured cards on the live table
+
+- [x] Show each participant's full capture pile beside their seat.
+- [x] Check that the same card faces appear for the capturer and opponents in Chromium, including a phone viewport.
+
+### Review
+
+- Every captured card is visible at its player's seat. The cards wrap as the pile grows.
+- Verified the production build, 105 unit tests and 3 Chromium E2E tests. The five-player test checks the same face-up captured card from all five clients.
+
+## Online client UI refresh
+
+- [x] Unify the login and launcher and make match entry the primary action.
+- [x] Put room readiness and the current turn action ahead of secondary information.
+- [x] Verify the responsive layouts and the multiplayer flow in Chromium.
+
+### Review
+
+- The lobby uses the original card art. The waiting room shows readiness and the next action before management controls.
+- The live table shows the active player, highlights matchable floor cards, and places the keyboard-accessible flip button directly on the draw pile.
+- Verified the production build, 105 unit tests and 3 Chromium E2E tests. Also played 20 turns through settlement and opened the round history after starting the next setup.
+- An additional strict check of the browser code found 15 pre-existing type errors, all reproduced on the original checkout.
+
 - [x] Rework the standalone calculator mobile layout toward a denser, desktop-like presentation.
 - [x] Keep the calculator readable on phones while preserving more two-column structure, compact spacing, and less oversized controls.
 - [x] Verify the compact mobile calculator pass with `git diff -- <file>` plus a relevant build command.

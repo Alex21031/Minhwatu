@@ -55,9 +55,12 @@ interface AccountServiceOptions {
   storagePath?: string;
   sessionTtlMs?: number;
   now?: () => number;
+  production?: boolean;
+  adminPassword?: string;
 }
 
 const DEFAULT_SESSION_TTL_MS = 60 * 60 * 1000;
+const DEVELOPMENT_ADMIN_PASSWORD = "admin1234";
 
 export class AccountService {
   private readonly users = new Map<string, UserAccount>();
@@ -72,7 +75,7 @@ export class AccountService {
     this.sessionTtlMs = options.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
     this.now = options.now ?? (() => Date.now());
     this.loadStore();
-    this.seedAdminAccount();
+    this.seedAdminAccount(options);
   }
 
   signup(userId: string, name: string, password: string): { token: string; user: AuthenticatedUserView } {
@@ -294,14 +297,25 @@ export class AccountService {
     };
   }
 
-  private seedAdminAccount(): void {
+  private seedAdminAccount(options: AccountServiceOptions): void {
     const adminId = "admin";
-    if (this.users.has(adminId)) {
+    const existing = this.users.get(adminId);
+    const production = options.production ?? process.env.NODE_ENV === "production";
+    const hasDefaultPassword = existing?.passwordHash === hashPassword(DEVELOPMENT_ADMIN_PASSWORD);
+    if (existing !== undefined && (!production || !hasDefaultPassword)) {
       return;
     }
 
-    this.users.set(adminId, this.createAdminAccount());
-    this.recordAudit("Default admin account seeded.");
+    const admin = existing ?? this.createAdminAccount();
+    if (production) {
+      const bootstrapPassword = options.adminPassword ?? process.env.MINHWATU_ADMIN_PASSWORD;
+      if (bootstrapPassword === undefined || bootstrapPassword.trim().length < 16) {
+        throw new Error("Set MINHWATU_ADMIN_PASSWORD to a unique password of at least 16 characters before starting production.");
+      }
+      admin.passwordHash = hashPassword(bootstrapPassword);
+    }
+    this.users.set(adminId, admin);
+    this.recordAudit(existing === undefined ? "Default admin account seeded." : "Default admin password replaced for production.");
     this.persistStore();
   }
 
@@ -309,7 +323,7 @@ export class AccountService {
     return {
       userId: "admin",
       name: existingAdmin?.name ?? "관리자",
-      passwordHash: existingAdmin?.passwordHash ?? hashPassword("admin1234"),
+      passwordHash: existingAdmin?.passwordHash ?? hashPassword(DEVELOPMENT_ADMIN_PASSWORD),
       role: "admin",
       balance: 0,
       ledger: []

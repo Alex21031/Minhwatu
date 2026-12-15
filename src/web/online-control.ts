@@ -1,4 +1,5 @@
 import type { PlayStateView, RoomView, RoundSetupStateView, ServerCapabilities } from "../server/protocol.js";
+import { tr } from "./preferences.js";
 
 import {
   onlineServerSupportsBots,
@@ -12,6 +13,7 @@ type OnlineConnectionStatus = "disconnected" | "connecting" | "connected";
 
 export interface OnlineControlState {
   isConnected: boolean;
+  totalPlayers: number;
   syncedSetupState: RoundSetupStateView | null;
   syncedPlayState: PlayStateView | null;
   connectedPlayer: RoomView["players"][number] | null;
@@ -130,21 +132,20 @@ export function getOnlineControlState(args: OnlineControlStateArgs): OnlineContr
                 : "Waiting";
   const phaseHint =
     canPrepareNextRound
-      ? "The round is complete. Move the table directly into the next setup."
-      : canFlipDrawCard
-        ? "Your draw step is waiting for an explicit flip."
-        : canDealCards
-          ? "The final five are locked. Reveal or deal the table."
-          : canDeclareGiveUp
-            ? "The current chooser must decide whether to play or give up."
-            : canAutoResolveDealer
-              ? "Dealer draw inputs are ready. Resolve the starting dealer."
-              : canStartRoundSetup
-                ? "Roster is ready. Start the synchronized round setup."
-                : "Room actions and round actions will appear here when they become relevant.";
+      ? tr("정산을 확인하거나 다음 판을 시작할 수 있어요.", "Посмотрите результаты или начните следующую партию.")
+      : canDealCards
+        ? tr("참가자 5명이 정해졌어요. 패를 나누면 대전이 시작돼요.", "Пятеро участников определены. Раздайте карты, чтобы начать партию.")
+        : canDeclareGiveUp
+          ? tr("이번 판에 참가할지 선택하세요.", "Решите, будете ли вы играть в этой партии.")
+          : canAutoResolveDealer
+            ? syncedSetupState.dealerDrawRounds.length > 0
+              ? tr("같은 점수로 선이 정해지지 않았어요. 다시 뽑아 주세요.", "Ничья. Повторите жеребьёвку.")
+              : tr("이번 판의 첫 순서를 뽑아 주세요.", "Проведите жеребьёвку, чтобы выбрать, кто начнёт.")
+            : tr("다른 플레이어의 선택을 기다리고 있어요.", "Ждём решения другого игрока.");
 
   return {
     isConnected,
+    totalPlayers: syncedRoom?.players.length ?? 0,
     syncedSetupState,
     syncedPlayState,
     connectedPlayer,

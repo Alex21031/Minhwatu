@@ -1,5 +1,7 @@
 // Browser app runtime entry and orchestrator.
 import "./styles.css";
+import "./client-theme.css";
+import "./preferences.css";
 import type {
   PlayStateView,
   RoundHistoryEntry,
@@ -15,6 +17,7 @@ import {
 } from "../index.js";
 import {
   renderCapturedCardStack as renderCapturedCardStackView,
+  renderDetailedScoreCard as renderDetailedScoreCardView,
   renderDetailedRoundHistoryList as renderDetailedRoundHistoryListView
 } from "./online-render.js";
 import {
@@ -65,12 +68,10 @@ import {
   getDealerCandidates as getDealerCandidatesView,
   getDealerLabel as getDealerLabelView,
   getFloorAction as getFloorActionView,
-  getOnlineActiveCount as getOnlineActiveCountView,
   getOnlineDealerLabel as getOnlineDealerLabelView,
   getOnlineFloorAction as getOnlineFloorActionView,
   getOnlinePlayer as getOnlinePlayerView,
   getOrderedOnlinePlayerIds as getOrderedOnlinePlayerIdsView,
-  getPhaseLabel as getPhaseLabelView,
   getPlayPhaseLabel as getPlayPhaseLabelView,
   isInitialFloorTripleCapture as isInitialFloorTripleCaptureView,
   randomBetween as randomBetweenView,
@@ -78,72 +79,43 @@ import {
 } from "./app-helpers.js";
 import {
   renderAuthLandingView,
+  renderBrand,
   renderHomeMenuRootView,
   renderHomeMenuSectionPageView
 } from "./home-render.js";
-import {
-  renderActiveRoomWorkspaceView,
-  renderMainColumnView,
-  renderRightRailView
-} from "./app-layout-render.js";
+import { renderActiveRoomWorkspaceView } from "./app-layout-render.js";
 import {
   renderSettingsMenuPanelView,
   renderSpectateMenuPanelView
 } from "./account-menu-render.js";
 import { fetchPublicRoomsFromServer } from "./auth-api.js";
 import {
-  getHeroEyebrowText,
-  getHeroLedeText,
-  getHeroTitleText,
   getHomeSectionMeta as getHomeSectionMetaView,
-  getSecondaryStatLabelText,
-  getSecondaryStatValueText
+  getConnectionLabel
 } from "./app-copy.js";
 import { bindBoardClickRouting } from "./board-click-bindings.js";
 import { createOnlineClient } from "./online-client.js";
 import { createLocalRoundActions } from "./local-round-actions.js";
 import { createAuthSessionRuntime } from "./auth-session-runtime.js";
 import { bindAppEvents, updateAuthFieldValue, updateOnlineFieldValue } from "./event-runtime.js";
-const appRoot = document.querySelector<HTMLDivElement>("#app");
-let pendingOnlineReconnectTimer: number | null = null;
-
-if (appRoot === null) {
+import { bindPreferences, formatWon, renderPreferences, tr } from "./preferences.js";
+const appElement = document.querySelector<HTMLDivElement>("#app");
+if (appElement === null) {
   throw new Error("App root element was not found.");
 }
+const appRoot = appElement;
+let pendingOnlineReconnectTimer: number | null = null;
 
 let state = createAppState(7);
 async function refreshPublicRooms(): Promise<void> {
-  const currentState = state;
-  if (currentState.auth.sessionToken === null) {
-    state = {
-      ...currentState,
-      online: {
-        ...currentState.online,
-        availableRooms: []
-      }
-    };
-    render();
+  const token = state.auth.sessionToken;
+  const rooms = token === null ? [] : await fetchPublicRoomsFromServer(token).catch(() => []);
+  if (state.auth.sessionToken !== token || JSON.stringify(state.online.availableRooms) === JSON.stringify(rooms)) {
     return;
   }
 
-  try {
-    const rooms = await fetchPublicRoomsFromServer(currentState.auth.sessionToken);
-    state = {
-      ...state,
-      online: {
-        ...state.online,
-        availableRooms: rooms
-      }
-    };
-    render();
-  } catch {
-    state = {
-      ...state,
-      online: {
-        ...state.online,
-        availableRooms: []
-      }
-    };
+  state = { ...state, online: { ...state.online, availableRooms: rooms } };
+  if (appRoot.querySelector(".room-entry:not(.room-entry-nested), #room-switch-panel[open]") !== null) {
     render();
   }
 }
@@ -191,6 +163,7 @@ bindBoardClickRouting({
   resolveLocalSelectedHandCard: localRoundActions.resolveSelectedHandCard,
   sendOnlineMessage: onlineClient.sendOnlineMessage
 });
+bindPreferences(render);
 render();
 void authSessionRuntime.restoreAuthSession();
 
@@ -216,55 +189,58 @@ function persistOnlineSession(): void {
 }
 
 function render(): void {
+  document.title = tr("민화투 온라인", "Минхвату онлайн");
   persistOnlineSession();
   authSessionRuntime.persistAuthSession();
 
+  const activeElement = document.activeElement;
+  const activeField = activeElement instanceof HTMLInputElement ? activeElement : null;
+  const wasOnTable = activeElement?.closest(".online-play-layout") != null;
+  const caretStart = activeField?.selectionStart;
+  const caretEnd = activeField?.selectionEnd;
+  const openDetailsIds = Array.from(appRoot.querySelectorAll<HTMLDetailsElement>("details[id][open]"), (details) => details.id);
+
   if (state.auth.status !== "authenticated" || state.auth.user === null) {
     appRoot.innerHTML = renderAuthLanding();
-    bindEvents();
-    return;
+  } else {
+    appRoot.innerHTML = `
+      <div class="site-frame">
+        <header class="site-header">
+          ${renderBrand()}
+          <div class="site-account">
+            <span class="connection-mark" data-connection="${state.online.connectionStatus}">${getConnectionLabel(state.online.connectionStatus)}</span>
+            <span class="site-balance"><span>${tr("보유금", "Баланс")}</span> <strong>${formatWon(state.auth.user.balance)}</strong></span>
+          </div>
+          ${renderPreferences()}
+        </header>
+        <main class="site-main">${renderMainColumn()}</main>
+      </div>
+    `;
   }
 
-  appRoot.innerHTML = `
-    <div class="shell">
-      <header class="hero">
-        <div>
-          <p class="eyebrow">${getHeroEyebrowText(hasActiveOnlineRoom())}</p>
-          <h1>${getHeroTitleText(hasActiveOnlineRoom())}</h1>
-          <p class="lede">${getHeroLedeText(state.online.syncedRoom?.roomId ?? null)}</p>
-        </div>
-        <div class="hero-stats">
-          <div class="stat-card">
-            <span class="stat-label">Phase</span>
-            <strong>${getPrimaryPhaseLabel()}</strong>
-          </div>
-          <div class="stat-card">
-            <span class="stat-label">${getSecondaryStatLabelText(hasActiveOnlineRoom())}</span>
-            <strong>${getSecondaryStatValueText({
-              hasActiveRoom: hasActiveOnlineRoom(),
-              roomId: state.online.syncedRoom?.roomId ?? null,
-              balanceLabel: `${state.auth.user?.balance.toLocaleString() ?? "0"} KRW`
-            })}</strong>
-          </div>
-        </div>
-      </header>
-
-      <main class="workspace ${hasActiveOnlineRoom() ? "workspace-live workspace-live-room" : "workspace-home"}">
-        <section class="workspace-main">
-          ${renderMainColumn()}
-        </section>
-        ${
-          !hasActiveOnlineRoom()
-            ? `<aside class="workspace-rail workspace-rail-right">
-                ${renderRightRail()}
-              </aside>`
-            : ""
-        }
-      </main>
-    </div>
-  `;
-
   bindEvents();
+
+  for (const detailsId of openDetailsIds) {
+    const details = document.getElementById(detailsId);
+    if (details instanceof HTMLDetailsElement) {
+      details.open = true;
+    }
+  }
+
+  const nextField = activeElement?.id ? document.getElementById(activeElement.id) : null;
+  if (nextField instanceof HTMLInputElement) {
+    nextField.focus({ preventScroll: true });
+    if (caretStart != null && caretEnd != null) {
+      nextField.setSelectionRange(caretStart, caretEnd);
+    }
+  } else if ((nextField instanceof HTMLButtonElement || nextField instanceof HTMLSelectElement) && !nextField.disabled) {
+    nextField.focus({ preventScroll: true });
+  } else if (wasOnTable) {
+    const nextAction = document.querySelector<HTMLButtonElement>(
+      "#online-discard-hand-choice, #online-discard-draw-choice, #online-flip-draw-card, [data-online-floor-card-id], [data-online-card-id]"
+    );
+    nextAction?.focus({ preventScroll: true });
+  }
 }
 
 function renderAuthLanding(): string {
@@ -276,98 +252,33 @@ function renderAuthLanding(): string {
     signupUserId: state.auth.signupUserId,
     signupName: state.auth.signupName,
     signupPassword: state.auth.signupPassword,
-    busy: state.auth.busy
+    busy: state.auth.busy,
+    checking: state.auth.status === "checking"
   });
-
-  const loginSelected = state.auth.activeForm === "login";
-  return `
-    <div class="shell auth-shell">
-      <main class="auth-layout">
-        <section class="panel board auth-stage">
-          <div class="auth-stage-copy">
-            <span class="eyebrow">Minhwatu Online</span>
-            <h1>로그인 후 입장</h1>
-            <p class="lede">사이트 첫 진입은 항상 로그인 화면으로 시작합니다. 로그인 또는 회원가입을 완료해야만 메인 로비와 게임에 접근할 수 있습니다.</p>
-            <div class="chips">
-              <span class="chip">5-7인 온라인</span>
-              <span class="chip">실시간 관전</span>
-              <span class="chip">즉시 잔고 반영</span>
-            </div>
-          </div>
-        </section>
-        <section class="panel auth-panel">
-          <div class="auth-tab-row">
-            <button class="secondary-button ${loginSelected ? "auth-tab-active" : ""}" id="auth-show-login">로그인</button>
-            <button class="secondary-button ${loginSelected ? "" : "auth-tab-active"}" id="auth-show-signup">회원가입</button>
-          </div>
-          ${
-            state.auth.error === null
-              ? ""
-              : `<p class="panel-copy"><strong>오류:</strong> ${state.auth.error}</p>`
-          }
-          ${
-            loginSelected
-              ? `
-                <div class="auth-form">
-                  <label class="field">
-                    <span>ID</span>
-                    <input id="auth-login-user-id" type="text" value="${state.auth.loginUserId}" />
-                  </label>
-                  <label class="field">
-                    <span>비밀번호</span>
-                    <input id="auth-login-password" type="password" value="${state.auth.loginPassword}" />
-                  </label>
-                  <button id="auth-login-submit" class="primary-button" ${state.auth.busy ? "disabled" : ""}>로그인</button>
-                </div>
-              `
-              : `
-                <div class="auth-form">
-                  <label class="field">
-                    <span>ID</span>
-                    <input id="auth-signup-user-id" type="text" value="${state.auth.signupUserId}" />
-                  </label>
-                  <label class="field">
-                    <span>이름</span>
-                    <input id="auth-signup-name" type="text" value="${state.auth.signupName}" />
-                  </label>
-                  <label class="field">
-                    <span>비밀번호</span>
-                    <input id="auth-signup-password" type="password" value="${state.auth.signupPassword}" />
-                  </label>
-                  <button id="auth-signup-submit" class="primary-button" ${state.auth.busy ? "disabled" : ""}>회원가입</button>
-                </div>
-              `
-          }
-          <p class="panel-copy auth-footer-note">Account and balance rules are enforced on the server. Client access is gated behind a valid session token.</p>
-        </section>
-      </main>
-    </div>
-  `;
 }
 
 function renderMainColumn(): string {
-  return renderMainColumnView(hasActiveOnlineRoom(), renderHomeMenu(), renderActiveRoomWorkspace());
+  return hasActiveOnlineRoom() ? renderActiveRoomWorkspace() : renderHomeMenu();
 }
 
 function renderActiveRoomWorkspace(): string {
   const room = state.online.syncedRoom;
-  const titleOwner = state.auth.user?.name ?? "Player";
   const isFocusedPlay = state.online.syncedPlayState !== null;
 
   return renderActiveRoomWorkspaceView({
-    titleOwner,
+    titleOwner: room?.players.find((player) => player.isHost)?.displayName ?? null,
     roomId: room?.roomId ?? null,
     playerCount: room?.players.length ?? 0,
-    phaseLabel: state.online.syncedPlayState?.phase ?? state.online.syncedSetupState?.phase ?? "idle",
+    phase: getOnlinePhase(),
     isFocusedPlay,
     tableHtml: renderTable(),
-    onlineLobbyHtml: renderOnlineLobby(),
-    roomMetaHtml: renderOnlineRoomMetaPanel()
+    onlineLobbyHtml: isFocusedPlay ? "" : renderOnlineLobby(),
+    roomMetaHtml: isFocusedPlay ? "" : renderOnlineRoomMetaPanel()
   });
 }
 
-function renderRightRail(): string {
-  return renderRightRailView(renderOnlineRoomMetaPanel());
+function getOnlinePhase() {
+  return state.online.syncedPlayState?.phase ?? state.online.syncedSetupState?.phase ?? "idle";
 }
 
 function hasActiveOnlineRoom(): boolean {
@@ -383,166 +294,30 @@ function renderHomeMenu(): string {
 }
 
 function renderHomeMenuRoot(): string {
-  const room = state.online.syncedRoom;
-  const connectionLabel =
-    state.online.connectionStatus === "connected"
-      ? "CONNECTED"
-      : state.online.connectionStatus === "connecting"
-        ? "CONNECTING"
-        : "OFFLINE";
-
   return renderHomeMenuRootView({
-    connectionLabel,
-    balanceLabel: `${state.auth.user?.balance.toLocaleString() ?? "0"} KRW`,
-    identityLabel: state.auth.user?.name ?? "Player",
-    phaseLabel: room === null ? "Lobby Idle" : "Room Live",
-    serverUrl: state.online.serverUrl,
-    roomLabel: room?.roomId ?? "idle",
-    playerCount: room?.players.length ?? 0,
-    matchButtonHtml: renderHomeMenuButton("match", "VS", "대전", "온라인 방에 들어가 준비를 맞추고 바로 플레이를 시작합니다."),
-    calculatorButtonHtml: renderHomeMenuLinkButton("/calculator.html", "CALC", "정산 계산기", "로그인 상태에서도 점수와 Yak 정산을 바로 계산합니다."),
-    spectateButtonHtml: renderHomeMenuButton("spectate", "OBS", "관전", "현재 방 상태와 관전자 동작을 확인합니다."),
-    settingsButtonHtml: renderHomeMenuButton("settings", "SYS", "설정", "서버 주소, 플레이어 ID, 저장된 연결 상태를 점검합니다."),
-    statusRailHtml: renderHomeStatusRail()
+    identityLabel: state.auth.user?.name ?? tr("플레이어", "Игрок"),
+    matchButtonHtml: `<button class="home-menu-button launcher-play" data-home-menu-section="match">${tr("대전하기", "Играть")} <span aria-hidden="true">→</span></button>`,
+    calculatorButtonHtml: `<a class="launcher-tool" href="/calculator.html">
+      <span class="launcher-tool-mark" aria-hidden="true">±</span>
+      <span><strong>${tr("정산 계산기", "Калькулятор")}</strong><small>${tr("점수와 정산금 계산", "Очки и выплаты")}</small></span>
+      <span class="launcher-tool-arrow" aria-hidden="true">↗</span>
+    </a>`,
+    spectateButtonHtml: renderHomeMenuButton("spectate", "◉", tr("관전", "Наблюдение"), tr("관전 방법과 권한 확인", "Как смотреть партию")),
+    settingsButtonHtml: renderHomeMenuButton("settings", "⚙", tr("설정", "Настройки"), tr("계정 및 보유금 내역", "Аккаунт и история баланса"))
   });
-
-  return `
-    <section class="panel board home-menu-shell home-launch-shell">
-      <div class="home-launch-grid">
-        <div class="home-launch-main">
-          <section class="home-showcase-card">
-            <div class="home-showcase-header">
-              <div>
-                <span class="eyebrow">Minhwatu Network</span>
-                <p class="home-showcase-kicker">Five-player online table with server-authoritative flow</p>
-              </div>
-              <span class="home-showcase-badge">${connectionLabel}</span>
-            </div>
-            <div class="home-showcase-copy">
-              <h2>민화투 온라인</h2>
-              <p class="panel-copy">방 생성, 준비, 기권, 배패, 실시간 턴 진행까지 한 흐름으로 이어지는 멀티플레이 클라이언트입니다.</p>
-            </div>
-            <div class="home-showcase-metrics">
-              <article class="home-metric-card">
-                <span class="mini-label">Wallet</span>
-                <strong>${state.auth.user?.balance.toLocaleString() ?? "0"} KRW</strong>
-              </article>
-              <article class="home-metric-card">
-                <span class="mini-label">Identity</span>
-                <strong>${state.auth.user?.name ?? "Player"}</strong>
-              </article>
-              <article class="home-metric-card">
-                <span class="mini-label">Phase</span>
-                <strong>${room === null ? "Lobby Idle" : "Room Live"}</strong>
-              </article>
-            </div>
-            <div class="home-showcase-strip">
-              <span class="chip">Server ${state.online.serverUrl}</span>
-              <span class="chip">Room ${room?.roomId ?? "idle"}</span>
-              <span class="chip">Players ${room?.players.length ?? 0}</span>
-            </div>
-          </section>
-          <section class="home-mode-grid">
-            ${renderHomeMenuButton("match", "VS", "대전", "온라인 방에 들어가 준비를 맞추고 바로 플레이를 시작합니다.")}
-            ${renderHomeMenuButton("spectate", "OBS", "관전", "현재 방 상태와 관전자 동작을 확인합니다.")}
-            ${renderHomeMenuButton("settings", "SYS", "설정", "서버 주소, 플레이어 ID, 저장된 연결 상태를 점검합니다.")}
-          </section>
-        </div>
-        ${renderHomeStatusRail()}
-      </div>
-    </section>
-  `;
-
-  return `
-    <section class="panel board home-menu-shell">
-      <div class="home-menu-stage">
-        <div class="home-menu-frame">
-          <div class="home-menu-door">
-            <div class="home-menu-center">
-              <div class="home-menu-kicker">Minhwatu Online</div>
-              <div class="home-menu-title-block">
-                <h2>민화투</h2>
-                <p class="panel-copy">들어갈 메뉴를 선택하세요.</p>
-              </div>
-              <div class="home-menu-wheel">
-                ${renderHomeMenuButton("match", "대전", "온라인 방에 입장하고 대전을 시작합니다.")}
-                ${renderHomeMenuButton("spectate", "관전", "관전자 동작과 방 상태를 확인합니다.")}
-                ${renderHomeMenuButton("settings", "설정", "연결 기본값과 현재 상태를 확인합니다.")}
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="home-menu-bottom-bar">
-          <span class="chip">대전: 온라인 방 입장</span>
-          <span class="chip">관전: 상태/시야 확인</span>
-          <span class="chip">설정: 연결 기본값 확인</span>
-        </div>
-      </div>
-    </section>
-  `;
 }
 
 function renderHomeMenuSectionPage(): string {
   const meta = getHomeSectionMetaView(state.homeMenuSection);
-
-  return renderHomeMenuSectionPageView({
-    eyebrow: meta.eyebrow,
-    title: meta.title,
-    description: meta.description,
-    tag: meta.tag,
-    toneClass: meta.toneClass,
-    panelHtml: renderHomeMenuPanel(),
-    statusRailHtml: renderHomeStatusRail("compact")
-  });
+  return renderHomeMenuSectionPageView({ ...meta, panelHtml: renderHomeMenuPanel() });
 }
 
-function renderHomeMenuButton(
-  section: HomeMenuSection,
-  markOrLabel: string,
-  labelOrDescription: string,
-  description?: string
-): string {
-  const meta = getHomeSectionMetaView(section);
-  const mark = description === undefined ? markOrLabel.slice(0, 3).toUpperCase() : markOrLabel;
-  const label = description === undefined ? markOrLabel : labelOrDescription;
-  const body = description === undefined ? labelOrDescription : description;
-
-  return `
-    <button
-      class="home-menu-button ${meta.toneClass} ${state.homeMenuSection === section ? "active" : ""}"
-      data-home-menu-section="${section}"
-      title="${body}"
-    >
-      <span class="home-menu-mark">${mark}</span>
-      <span class="home-menu-copy">
-        <strong>${label}</strong>
-        <span>${body}</span>
-      </span>
-      <span class="home-menu-enter">ENTER</span>
-    </button>
-  `;
-}
-
-function renderHomeMenuLinkButton(
-  href: string,
-  mark: string,
-  label: string,
-  description: string
-): string {
-  return `
-    <a
-      class="home-menu-button tone-settings home-menu-link-button"
-      href="${href}"
-      title="${description}"
-    >
-      <span class="home-menu-mark">${mark}</span>
-      <span class="home-menu-copy">
-        <strong>${label}</strong>
-        <span>${description}</span>
-      </span>
-      <span class="home-menu-enter">OPEN</span>
-    </a>
-  `;
+function renderHomeMenuButton(section: HomeMenuSection, mark: string, label: string, description: string): string {
+  return `<button class="home-menu-button launcher-tool" data-home-menu-section="${section}">
+    <span class="launcher-tool-mark" aria-hidden="true">${mark}</span>
+    <span><strong>${label}</strong><small>${description}</small></span>
+    <span class="launcher-tool-arrow" aria-hidden="true">→</span>
+  </button>`;
 }
 
 function renderHomeMenuPanel(): string {
@@ -884,69 +659,18 @@ function renderSettingsMenuPanel(): string {
   `;
 }
 
-function renderHomeStatusRail(mode: "full" | "compact" = "full"): string {
-  const room = state.online.syncedRoom;
-  const playerCount = room?.players.length ?? 0;
-  const readyCount = room?.players.filter((player) => player.isReady).length ?? 0;
-  const connectedCount = room?.players.filter((player) => player.isConnected).length ?? 0;
-  const isCompact = mode === "compact";
-
-  return `
-    <aside class="home-status-rail ${isCompact ? "compact" : ""}">
-      <section class="home-status-card">
-        <span class="eyebrow">Session</span>
-        <h3>${state.online.connectionStatus === "connected" ? "Live session" : "Idle session"}</h3>
-        <p class="panel-copy">${state.online.connectedPlayerId === null ? "서버 연결 전입니다." : `${state.auth.user?.name ?? state.online.connectedPlayerId} 로 연결되었습니다.`}</p>
-      </section>
-      <section class="home-status-card">
-        <span class="eyebrow">Room Pulse</span>
-        <div class="home-status-metric">
-          <strong>${room?.roomId ?? "NO ROOM"}</strong>
-          <span>${playerCount} seated</span>
-        </div>
-        <p class="panel-copy">Ready ${readyCount} / Connected ${connectedCount}</p>
-      </section>
-      <section class="home-status-card">
-        <span class="eyebrow">Flow</span>
-        <ul class="home-status-list">
-          <li>연결</li>
-          <li>방 입장</li>
-          <li>준비 완료</li>
-          <li>게임 시작</li>
-        </ul>
-      </section>
-    </aside>
-  `;
-}
-
 function renderOnlineLobby(): string {
   const controls = getOnlineControlState();
   return renderOnlineLobbyView({
     controls,
     authUser: state.auth.user,
-    connectionStatus: state.online.connectionStatus,
-    roomLabel: state.online.syncedRoom?.roomId ?? state.online.roomIdInput,
     roomIdInput: state.online.roomIdInput,
     availableRooms: state.online.availableRooms,
-    seatedCount: state.online.syncedRoom?.players.length ?? 0,
     syncedRoom: state.online.syncedRoom,
-    phaseLabel: state.online.syncedPlayState?.phase ?? state.online.syncedSetupState?.phase ?? "idle",
     onlineError: state.online.error
   });
 
 
-}
-
-function getPrimaryPhaseLabel(): string {
-  if (state.online.syncedPlayState !== null) {
-    return state.online.syncedPlayState.phase;
-  }
-
-  if (state.online.syncedSetupState !== null) {
-    return state.online.syncedSetupState.phase;
-  }
-
-  return getPhaseLabel();
 }
 
 function getConnectedOnlineRoomPlayer(): RoomView["players"][number] | null {
@@ -960,7 +684,7 @@ function getOnlinePlayer(playerId: string | null): RoomView["players"][number] |
 function getOnlinePlayerLabel(playerId: string | null): string {
   const player = getOnlinePlayer(playerId);
   if (player === null) {
-    return playerId ?? "hidden";
+    return playerId === null ? tr("미정", "Не определён") : tr("이전 참가자", "Бывший участник");
   }
 
   return player.displayName;
@@ -988,8 +712,7 @@ function renderOnlineRoomMetaPanel(): string {
     canManageRoster,
     supportsHostTransfer,
     supportsKickPlayer,
-    sortedPlayers: sortOnlineRoomPlayersBySeat(room.players),
-    getPlayerLabel: getOnlinePlayerLabel
+    sortedPlayers: sortOnlineRoomPlayersBySeat(room.players)
   });
 
 }
@@ -1183,42 +906,28 @@ function renderScoreDetailCard(
 
 function renderOnlineActionHint(playState: PlayStateView, isCurrentOnlinePlayer: boolean): string {
   if (!isCurrentOnlinePlayer && playState.phase !== "completed") {
-    return `<p class="panel-copy">Only ${getOnlinePlayerLabel(playState.currentPlayerId)} can send the next synchronized action.</p>`;
+    return `<p class="panel-copy">${tr("상대의 플레이를 기다리고 있어요.", "Ждём хода другого игрока.")}</p>`;
   }
 
   switch (playState.phase) {
     case "awaiting_hand_play":
-      return `<p class="panel-copy">Select one card from your hand to start the synchronized turn.</p>`;
-    case "awaiting_hand_choice":
-      return `
-        <p class="panel-copy">${
-          playState.matchingFloorCards.length > 0
-            ? `Choose one matching floor card for ${playState.pendingHandCard}.`
-            : `No floor match exists for ${playState.pendingHandCard}. Discard it to the floor.`
-        }</p>
-        ${
-          playState.matchingFloorCards.length === 0 && isCurrentOnlinePlayer
-            ? `<div class="button-row"><button id="online-discard-hand-choice" class="secondary-button">Discard To Floor</button></div>`
-            : ""
-        }
-      `;
+      return `<p class="panel-copy">${tr("아래 손패에서 낼 패를 선택하세요.", "Выберите карту с руки.")}</p>`;
     case "awaiting_draw_flip":
-      return `<p class="panel-copy">Flip the top server-authoritative draw card to continue.</p>`;
-    case "awaiting_draw_choice":
+      return `<p class="panel-copy">${tr("더미에서 맨 위 패를 한 장 뒤집으세요.", "Откройте верхнюю карту колоды.")}</p>`;
+    case "awaiting_hand_choice":
+    case "awaiting_draw_choice": {
+      const isHandChoice = playState.phase === "awaiting_hand_choice";
+      const discardId = isHandChoice ? "online-discard-hand-choice" : "online-discard-draw-choice";
+      const hasMatch = playState.matchingFloorCards.length > 0;
       return `
-        <p class="panel-copy">${
-          playState.matchingFloorCards.length > 0
-            ? `Choose one matching floor card for ${playState.revealedDrawCard}.`
-            : `No floor match exists for ${playState.revealedDrawCard}. Discard it to the floor.`
-        }</p>
-        ${
-          playState.matchingFloorCards.length === 0 && isCurrentOnlinePlayer
-            ? `<div class="button-row"><button id="online-discard-draw-choice" class="secondary-button">Discard To Floor</button></div>`
-            : ""
-        }
-      `;
+        <div class="turn-choice">
+          ${isHandChoice ? renderVisibleCard(playState.pendingHandCard) : ""}
+          <p class="panel-copy">${hasMatch ? tr("테두리가 표시된 같은 달의 바닥패를 선택하세요.", "Выберите подсвеченную карту того же месяца.") : tr("같은 달의 바닥패가 없어요.", "На столе нет карты того же месяца.")}</p>
+          ${hasMatch ? "" : `<button id="${discardId}" class="primary-button">${tr("바닥에 놓기", "Положить на стол")}</button>`}
+        </div>`;
+    }
     case "completed":
-      return `<p class="panel-copy">Use Prepare Next Round to restore spectators and start the next synchronized setup.</p>`;
+      return "";
     default:
       return "";
   }
@@ -1261,23 +970,8 @@ function renderOnlineTable(): string {
   }
 
   return renderOnlineTableView({
-    roomId: room.roomId,
-    dealerLabel: getOnlinePlayerLabel(getOnlineDealerLabel()),
-    activeCount: getOnlineActiveCount(),
-    viewerLabel: state.online.connectedPlayerId === null ? "guest" : getOnlinePlayerLabel(state.online.connectedPlayerId),
-    balanceLabel: `${(state.auth.user?.balance ?? 0).toLocaleString()} KRW`,
-    phaseLabel: state.online.syncedPlayState?.phase ?? state.online.syncedSetupState?.phase ?? "idle",
-    currentLabel:
-      state.online.syncedPlayState?.phase === "completed"
-        ? "round complete"
-        : state.online.syncedPlayState !== null
-          ? getOnlinePlayerLabel(state.online.syncedPlayState.currentPlayerId)
-          : state.online.syncedSetupState?.phase === "waiting_for_giveups"
-            ? getOnlinePlayerLabel(state.online.syncedSetupState.currentPlayerId)
-            : "waiting",
-    connectedCount: room.players.filter((player) => player.isConnected).length,
-    readyCount: room.players.filter((player) => player.isReady).length,
-    totalPlayers: room.players.length,
+    isLive: state.online.syncedPlayState !== null,
+    onlineError: state.online.error,
     boardHtml: renderOnlineBoardState(),
     actionDockHtml: renderOnlineActionDock()
   });
@@ -1287,7 +981,7 @@ function sortOnlineRoomPlayersBySeat(players: RoomView["players"]): RoomView["pl
   return sortOnlineRoomPlayersBySeatView(players);
 }
 
-function getOrderedOnlinePlayerIds(playerIds: string[]): string[] {
+function getOrderedOnlinePlayerIds(playerIds: readonly string[]): string[] {
   return getOrderedOnlinePlayerIdsView(playerIds, (playerId) => getOnlinePlayer(playerId)?.seatIndex ?? Number.MAX_SAFE_INTEGER);
 }
 
@@ -1305,7 +999,7 @@ function renderOnlineBoardState(): string {
   return renderOnlineBoardStateView({
     syncedPlayState: state.online.syncedPlayState,
     syncedSetupState: state.online.syncedSetupState,
-    roundHistoryHtml: renderDetailedRoundHistoryListView(state.online.roundHistory, 3, {
+    roundHistoryHtml: state.online.roundHistory.length === 0 ? "" : renderDetailedRoundHistoryListView(state.online.roundHistory, 3, {
       getPlayerLabel: getOnlinePlayerLabel,
       renderCard
     }),
@@ -1357,7 +1051,7 @@ function renderDetailedScoreCard(
   capturedCards: readonly string[]
 ): string {
   return renderDetailedScoreCardView(playerLabel, player, capturedCards, {
-    renderCapturedCardStack: (cards, extraClassName) => renderCapturedCardStackView(cards, renderCard, extraClassName),
+    renderCard,
     getPlayerLabel: getOnlinePlayerLabel
   });
 }
@@ -1365,7 +1059,7 @@ function renderDetailedScoreCard(
 function renderDetailedRoundHistoryList(limit = 5): string {
   return renderDetailedRoundHistoryListView(state.online.roundHistory, limit, {
     getPlayerLabel: getOnlinePlayerLabel,
-    renderDetailedScoreCard
+    renderCard
   });
 }
 
@@ -1412,7 +1106,8 @@ function renderOnlineFloorCard(playState: PlayStateView, cardId: string, isCurre
     (playState.phase === "awaiting_hand_choice" || playState.phase === "awaiting_draw_choice") &&
     playState.matchingFloorCards.includes(cardId)
   ) {
-    return `<button class="online-floor-choice-button" data-online-floor-card-id="${cardId}" title="Choose ${cardId}">${renderVisibleCard(cardId)}</button>`;
+    const label = getCardLabel(cardId);
+    return `<button class="online-floor-choice-button" data-online-floor-card-id="${cardId}" aria-label="${tr(`${label} 바닥패 선택`, `Взять со стола: ${label}`)}">${renderVisibleCard(cardId)}</button>`;
   }
 
   return renderVisibleCard(cardId);
@@ -1430,7 +1125,9 @@ function renderOnlineHandCard(
     playState.currentPlayerId === playerId &&
     cardId !== "hidden"
   ) {
-    return `<button class="online-play-card-button" data-online-card-id="${cardId}" title="Play ${cardId}">${renderVisibleCard(cardId)}</button>`;
+    const isSelected = playState.phase === "awaiting_hand_choice" && cardId === playState.pendingHandCard;
+    const label = getCardLabel(cardId);
+    return `<button class="online-play-card-button" data-online-card-id="${cardId}" aria-label="${tr(`${label} 내기`, `Сыграть: ${label}`)}" aria-pressed="${isSelected}">${renderVisibleCard(cardId)}</button>`;
   }
 
   return renderVisibleCard(cardId);
@@ -1445,12 +1142,17 @@ function isSelectableFloorCard(playState: PlayState, cardId: string): boolean {
 }
 
 function renderCard(cardId: string): string {
-  return `<img class="card-art" src="${getCardImage(cardId)}" alt="${cardId}" title="${cardId}" />`;
+  return `<img class="card-art" src="${getCardImage(cardId)}" alt="${getCardLabel(cardId)}" draggable="false" />`;
+}
+
+function getCardLabel(cardId: string): string {
+  const [month, index] = cardId.split("_");
+  return tr(`${Number(month)}월 패 ${index}`, `Месяц ${Number(month)}, карта ${index}`);
 }
 
 function renderVisibleCard(cardId: VisibleCard): string {
   if (cardId === "hidden") {
-    return `<div class="card-back" title="Hidden card"><span>Hidden</span></div>`;
+    return `<div class="card-back" role="img" aria-label="${tr("뒤집힌 패", "Закрытая карта")}"></div>`;
   }
 
   return renderCard(cardId);
@@ -1531,10 +1233,6 @@ function getCandidatesFromState(setupState: RoundSetupState): string[] {
   return getCandidatesFromStateView(setupState);
 }
 
-function getPhaseLabel(): string {
-  return getPhaseLabelView(state.playState, state.dealtState, state.setupState);
-}
-
 function getPlayPhaseLabel(playState: PlayState): string {
   return getPlayPhaseLabelView(playState);
 }
@@ -1549,14 +1247,6 @@ function getOnlineDealerLabel(): string {
 
 function getActiveCount(): number {
   return getActiveCountView(state.playState, state.dealtState, state.setupState, state.room.players.length);
-}
-
-function getOnlineActiveCount(): number {
-  return getOnlineActiveCountView(
-    state.online.syncedRoom,
-    state.online.syncedSetupState,
-    state.online.syncedPlayState
-  );
 }
 
 function getCardImage(cardId: string): string {
@@ -1579,9 +1269,10 @@ function getOnlineFloorAction(
 }
 
 function isInitialFloorTripleCapture(
-  playState: Extract<PlayState, { phase: "awaiting_hand_choice" | "awaiting_draw_choice" }>,
+  playState: PlayState,
   cardId: string
 ): boolean {
-  return isInitialFloorTripleCaptureView(playState, cardId);
+  return (playState.phase === "awaiting_hand_choice" || playState.phase === "awaiting_draw_choice") &&
+    isInitialFloorTripleCaptureView(playState, cardId);
 }
 

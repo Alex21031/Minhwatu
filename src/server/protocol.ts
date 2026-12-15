@@ -11,6 +11,7 @@ export type { AuthenticatedUserView } from "./account-service.js";
 
 export interface RoomPlayerView {
   playerId: string | null;
+  roundPlayerId?: string;
   displayName: string;
   seatIndex: number;
   role: RoomPlayerRole;

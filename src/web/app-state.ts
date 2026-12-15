@@ -115,7 +115,7 @@ export function createInitialOnlineState(
     serverUrl: defaultServerUrl,
     playerId: persistedSession?.playerId ?? `player-${Math.random().toString(36).slice(2, 6)}`,
     displayNameInput: persistedSession?.displayNameInput ?? "Player",
-    roomIdInput: persistedSession?.roomIdInput ?? "alpha",
+    roomIdInput: persistedSession?.roomIdInput ?? "",
     shouldReconnect: persistedSession?.shouldReconnect ?? false,
     connectionStatus: "disconnected",
     connectedPlayerId: null,

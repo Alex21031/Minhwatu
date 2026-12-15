@@ -2,6 +2,10 @@ import type { PlayState } from "../index.js";
 import { determineNextDealer, scoreRound } from "../index.js";
 import type { PlayStateView, RoundSetupStateView, VisibleCard } from "../server/protocol.js";
 import type { OnlineControlState } from "./online-control.js";
+import { getCardCountLabel, getOnlinePhaseLabel } from "./app-copy.js";
+import { renderFeedback } from "./client-feedback.js";
+import { escapeHtml } from "./html.js";
+import { tr } from "./preferences.js";
 import {
   renderDetailedRoundHistoryList as renderDetailedRoundHistoryListView,
   renderDetailedScoreCard as renderDetailedScoreCardView,
@@ -27,7 +31,7 @@ interface OnlineBoardStateArgs {
   dealerId: string;
   getPlayerLabel: (playerId: string | null) => string;
   getSeatIndex: (playerId: string) => number | null;
-  getOrderedPlayerIds: (playerIds: string[]) => string[];
+  getOrderedPlayerIds: (playerIds: readonly string[]) => string[];
   getFloorAction: (playState: PlayStateView, isCurrentOnlinePlayer: boolean) => string;
   renderActionHint: (playState: PlayStateView, isCurrentOnlinePlayer: boolean) => string;
   renderVisibleCard: (cardId: VisibleCard) => string;
@@ -42,16 +46,8 @@ interface OnlineBoardStateArgs {
 }
 
 interface OnlineTableArgs {
-  roomId: string;
-  dealerLabel: string;
-  activeCount: number;
-  viewerLabel: string;
-  balanceLabel: string;
-  phaseLabel: string;
-  currentLabel: string;
-  connectedCount: number;
-  readyCount: number;
-  totalPlayers: number;
+  isLive: boolean;
+  onlineError: string | null;
   boardHtml: string;
   actionDockHtml: string;
 }
@@ -73,17 +69,17 @@ export function renderOnlineSetupSummaryView(
   context: OnlineSetupSummaryContext
 ): string {
   if (setupState === null) {
-    return `<p class="panel-copy">No synchronized round setup is active for this room.</p>`;
+    return "";
   }
 
   if (setupState.phase === "selecting_initial_dealer") {
-    return `<p class="panel-copy">Dealer draw rounds played: ${setupState.dealerDrawRounds.length}</p>`;
+    return "";
   }
 
   if (setupState.phase === "waiting_for_giveups") {
+    const chooser = `<strong>${escapeHtml(context.getPlayerLabel(setupState.currentPlayerId))}</strong>`;
     return `
-      <p class="panel-copy">Current chooser: <strong>${context.getPlayerLabel(setupState.currentPlayerId)}</strong></p>
-      <p class="panel-copy">Give-ups needed: <strong>${setupState.giveUpsNeeded}</strong></p>
+      <p class="panel-copy">${tr(`${chooser}님의 선택을 기다리고 있어요. 남은 기권 인원은 ${setupState.giveUpsNeeded}명이에요.`, `Ждём решения игрока ${chooser}. Ещё должны пропустить партию: ${setupState.giveUpsNeeded}.`)}</p>
       ${
         setupState.pendingDeal === null
           ? ""
@@ -91,19 +87,19 @@ export function renderOnlineSetupSummaryView(
             <div class="hands-grid">
               ${setupState.turnOrder.map((playerId) => `
                 <article class="hand-panel ${playerId === setupState.currentPlayerId ? "active-turn" : ""}">
-                  <h4>${context.getPlayerLabel(playerId)}</h4>
+                  <h4>${escapeHtml(context.getPlayerLabel(playerId))}</h4>
                   <div class="card-row small">
                     ${(setupState.pendingDeal?.hands[playerId] ?? []).map(context.renderVisibleCard).join("")}
                   </div>
                 </article>
               `).join("")}
             </div>
-            <p class="panel-copy">Hidden floor: <strong>${setupState.pendingDeal.hiddenFloorCards.length}</strong> cards</p>
+            <p class="panel-copy">${tr("뒤집힌 바닥패", "Закрытые карты на столе")}: ${getCardCountLabel(setupState.pendingDeal.hiddenFloorCards.length)}</p>
             ${
               setupState.viewerMode === "spectator"
                 ? `
                   <div class="card-row small">${setupState.pendingDeal.hiddenFloorCards.map(context.renderVisibleCard).join("")}</div>
-                  <p class="panel-copy">Draw pile preview:</p>
+                  <p class="panel-copy">${tr("더미 미리 보기", "Карты в колоде")}</p>
                   <div class="card-row small">${setupState.pendingDeal.drawPileCards.map(context.renderVisibleCard).join("")}</div>
                 `
                 : ""
@@ -114,13 +110,13 @@ export function renderOnlineSetupSummaryView(
   }
 
   return `
-    <p class="panel-copy">Dealer: <strong>${context.getPlayerLabel(setupState.dealerId)}</strong></p>
-    <p class="panel-copy">Active players: <strong>${setupState.activePlayerIds.map((playerId) => context.getPlayerLabel(playerId)).join(", ")}</strong></p>
+    <p class="panel-copy">${tr("선", "Первый ход")}: <strong>${escapeHtml(context.getPlayerLabel(setupState.dealerId))}</strong></p>
+    <p class="panel-copy">${tr("참가자", "Игроки")}: <strong>${setupState.activePlayerIds.map((playerId) => escapeHtml(context.getPlayerLabel(playerId))).join(", ")}</strong></p>
     ${
       setupState.predealtHand === null
         ? ""
         : `
-          <p class="panel-copy">Your locked hand for the next round:</p>
+          <p class="panel-copy">${tr("이번 판 내 손패", "Ваши карты на эту партию")}</p>
           <div class="card-row small">${setupState.predealtHand.map(context.renderVisibleCard).join("")}</div>
         `
     }
@@ -182,13 +178,12 @@ export function renderOnlineBoardStateView(args: OnlineBoardStateArgs): string {
     });
   }
 
-  if (args.syncedSetupState !== null) {
+  if (args.syncedSetupState !== null && args.syncedSetupState.phase !== "selecting_initial_dealer") {
     return `
       <div class="online-board-stack">
-        <section class="zone online-stage-zone">
+        <section class="client-panel">
           <div class="zone-header">
-            <h3>Online Stage</h3>
-            <span>${args.syncedSetupState.phase}</span>
+            <h3>${tr("참가 및 배패 현황", "Участники и раздача")}</h3>
           </div>
           ${renderOnlineSetupSummaryView(args.syncedSetupState, {
             getPlayerLabel: args.getPlayerLabel,
@@ -200,131 +195,81 @@ export function renderOnlineBoardStateView(args: OnlineBoardStateArgs): string {
     `;
   }
 
-  return `
-    <div class="online-board-stack">
-      <section class="zone online-stage-zone">
-        <div class="zone-header">
-          <h3>Online Stage</h3>
-          <span>idle</span>
-        </div>
-        <p class="panel-copy">Create or join a room, then start synchronized setup from the lobby controls.</p>
-      </section>
-      ${renderRecentRoundsSection(args.roundHistoryHtml)}
-    </div>
-  `;
+  return renderRecentRoundsSection(args.roundHistoryHtml);
 }
 
-function renderRecentRoundsSection(roundHistoryHtml: string): string {
+export function renderRecentRoundsSection(roundHistoryHtml: string): string {
   if (roundHistoryHtml === "") {
     return "";
   }
 
   return `
-    <section class="zone stage-result-zone">
-      <div class="zone-header">
-        <h3>Recent Rounds</h3>
-        <span>history</span>
-      </div>
+    <details id="round-history" class="client-panel round-history">
+      <summary>${tr("최근 정산 내역", "Последние результаты")}</summary>
       ${roundHistoryHtml}
-    </section>
+    </details>
   `;
 }
 
 export function renderOnlineActionDockView(controls: OnlineControlState): string {
   const {
-    canStartRoundSetup,
-    canAutoResolveDealer,
-    canDeclareGiveUp,
-    canDealCards,
-    canFlipDrawCard,
-    canPrepareNextRound,
-    canLeaveRoom,
-    syncedPlayState,
-    syncedSetupState,
-    phaseHint
+    canStartRoundSetup, canAutoResolveDealer, canDeclareGiveUp, canDealCards,
+    canPrepareNextRound, canLeaveRoom, canToggleReady, canAddTestBot, isHost,
+    syncedPlayState, syncedSetupState, connectedPlayer, isConnected, totalPlayers,
+    disconnectedPlayers, notReadyPlayers
   } = controls;
 
-  const hasActions =
-    canStartRoundSetup ||
-    canAutoResolveDealer ||
-    canDeclareGiveUp ||
-    canDealCards ||
-    canFlipDrawCard ||
-    canPrepareNextRound ||
-    canLeaveRoom;
+  if (syncedPlayState !== null && syncedPlayState.phase !== "completed") {
+    return "";
+  }
+
+  const isIdle = syncedSetupState === null && syncedPlayState === null;
+  const isReady = connectedPlayer?.isReady ?? false;
+  const readyCount = totalPlayers - notReadyPlayers.length;
+  const title = canPrepareNextRound ? tr("판이 끝났어요", "Партия завершена")
+    : isIdle ? tr("대전 준비", "Подготовка к игре") : getOnlinePhaseLabel(syncedSetupState?.phase ?? "idle");
+  const idleHint = !isConnected ? tr("게임 서버에 다시 연결하는 중이에요.", "Восстанавливаем связь с игровым сервером.")
+    : totalPlayers < 5 ? tr(`대전을 시작하려면 ${5 - totalPlayers}명이 더 필요해요.`, `До начала не хватает игроков: ${5 - totalPlayers}.`)
+    : disconnectedPlayers.length > 0 ? tr("모든 참가자가 연결되면 대전을 시작할 수 있어요.", "Начать можно, когда все игроки будут в сети.")
+    : canStartRoundSetup ? tr("지금 대전을 시작할 수 있어요.", "Можно начинать партию.")
+    : notReadyPlayers.length > 0 ? tr("참가자 모두가 준비하면 시작할 수 있어요.", "Партия начнётся, когда все подтвердят готовность.")
+    : tr("방장이 시작하면 대전이 열려요.", "Ждём, когда владелец комнаты начнёт партию.");
 
   return `
-    <section class="zone board-action-dock">
-      <div class="zone-header">
-        <h3>Action Dock</h3>
-        <span>${syncedPlayState !== null ? "game" : syncedSetupState !== null ? "setup" : "room"}</span>
+    <section class="client-panel room-next-step">
+      <div class="next-step-copy">
+        <h2>${title}</h2>
+        <p class="panel-copy">${isIdle ? idleHint : controls.phaseHint}</p>
       </div>
-      <p class="panel-copy">${phaseHint}</p>
-      <div class="board-action-row">
-        ${canStartRoundSetup ? `<button id="online-start-round-setup" class="primary-button">Start Setup</button>` : ""}
-        ${canAutoResolveDealer ? `<button id="online-auto-resolve-dealer" class="primary-button">Resolve Dealer</button>` : ""}
-        ${canDeclareGiveUp ? `<button id="online-play-decision" class="secondary-button">Play</button>` : ""}
-        ${canDeclareGiveUp ? `<button id="online-giveup-decision" class="secondary-button">Give Up</button>` : ""}
-        ${canDealCards ? `<button id="online-deal-cards" class="primary-button">Deal Cards</button>` : ""}
-        ${canFlipDrawCard ? `<button id="online-flip-draw-card" class="primary-button">Flip Draw Card</button>` : ""}
-        ${canPrepareNextRound ? `<button id="online-prepare-next-round" class="primary-button">Prepare Next Round</button>` : ""}
-        ${canLeaveRoom ? `<button id="online-leave-room-dock" class="secondary-button">Leave Room</button>` : ""}
-        ${
-          hasActions
-            ? ""
-            : `<span class="board-action-empty">No live action is available yet. Use Room Flow to create, join, or ready the roster.</span>`
-        }
+      ${isIdle ? `
+        <div class="room-progress">
+          <label for="room-ready-progress">${tr("준비 완료", "Готовы")} <strong>${readyCount}/${totalPlayers}${tr("명", "")}</strong></label>
+          <progress id="room-ready-progress" value="${readyCount}" max="${Math.max(1, totalPlayers)}"></progress>
+        </div>` : ""}
+      <div class="room-next-actions">
+        ${canToggleReady ? `<button id="online-toggle-ready" class="${isReady || canStartRoundSetup ? "secondary-button" : "primary-button"}" aria-pressed="${isReady}">${isReady ? tr("준비 취소", "Отменить готовность") : tr("준비하기", "Подтвердить готовность")}</button>` : ""}
+        ${isIdle && (isHost || canStartRoundSetup) ? `<button id="online-start-round-setup" class="primary-button" ${canStartRoundSetup ? "" : "disabled"}>${tr("대전 시작", "Начать партию")}</button>` : ""}
+        ${canAutoResolveDealer ? `<button id="online-auto-resolve-dealer" class="primary-button" data-draw-count="${syncedSetupState?.phase === "selecting_initial_dealer" ? syncedSetupState.dealerDrawRounds.length : 0}">${tr("선 뽑기", "Провести жеребьёвку")}</button>` : ""}
+        ${canDeclareGiveUp ? `<button id="online-play-decision" class="primary-button">${tr("참가하기", "Участвовать")}</button><button id="online-giveup-decision" class="secondary-button">${tr("기권하기", "Пропустить партию")}</button>` : ""}
+        ${canDealCards ? `<button id="online-deal-cards" class="primary-button">${tr("패 나누기", "Раздать карты")}</button>` : ""}
+        ${canPrepareNextRound ? `<button id="online-prepare-next-round" class="primary-button">${tr("다음 판 준비", "Следующая партия")}</button>` : ""}
       </div>
+      ${canAddTestBot || canLeaveRoom ? `
+        <div class="room-side-actions">
+          ${canAddTestBot ? `<button id="online-add-test-bot" class="secondary-button">${tr("테스트 봇 추가", "Добавить бота")}</button>` : ""}
+          ${canLeaveRoom ? `<button id="online-leave-room-dock" class="secondary-button">${tr("방 나가기", "Выйти из комнаты")}</button>` : ""}
+        </div>` : ""}
     </section>
   `;
 }
 
 export function renderOnlineTableView(args: OnlineTableArgs): string {
   return `
-    <section class="panel board online-board">
-      <div class="board-header board-intro-header">
-        <div>
-          <h2>Online Table</h2>
-          <p class="panel-copy">Server-authoritative room ${args.roomId}. The table now keeps opponents above, the live center pile in the middle, and your hand anchored at the bottom.</p>
-        </div>
-        <div class="chips">
-          <span class="chip">Dealer: ${args.dealerLabel}</span>
-          <span class="chip">Active: ${args.activeCount}</span>
-          <span class="chip">Viewer: ${args.viewerLabel}</span>
-          <span class="chip">Balance: ${args.balanceLabel}</span>
-        </div>
-      </div>
-      <div class="online-table-shell">
-        <section class="zone online-table-banner">
-          <div class="table-status-strip">
-            <div class="status-pill">
-              <span class="mini-label">Phase</span>
-              <strong>${args.phaseLabel}</strong>
-            </div>
-            <div class="status-pill">
-              <span class="mini-label">Current</span>
-              <strong>${args.currentLabel}</strong>
-            </div>
-            <div class="status-pill">
-              <span class="mini-label">Presence</span>
-              <strong>${args.connectedCount}/${args.totalPlayers} connected</strong>
-            </div>
-            <div class="status-pill">
-              <span class="mini-label">Ready</span>
-              <strong>${args.readyCount}/${args.totalPlayers} ready</strong>
-            </div>
-            <div class="status-pill status-pill-balance">
-              <span class="mini-label">Balance</span>
-              <strong>${args.balanceLabel}</strong>
-            </div>
-          </div>
-        </section>
-        <section class="table-surface online-table-surface">
-          ${args.boardHtml}
-        </section>
-        ${args.actionDockHtml}
-      </div>
-    </section>
+    <div class="match-table ${args.isLive ? "match-table-live" : ""}">
+      ${renderFeedback(args.onlineError)}
+      ${args.actionDockHtml}
+      ${args.boardHtml}
+    </div>
   `;
 }
 
