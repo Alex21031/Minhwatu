@@ -28,6 +28,7 @@ git clone <your-repo-url>
 cd Minhwatu
 chmod +x deploy/lightsail/deploy.sh deploy/lightsail/update.sh
 cp .env.example .env
+# Set MINHWATU_ADMIN_PASSWORD in .env before starting production.
 ./deploy/lightsail/deploy.sh
 ```
 
@@ -52,7 +53,10 @@ PORT=8080
 HTTP_PORT=80
 ACCOUNT_STORE_PATH=/app/data/accounts.json
 TABLE_STORE_PATH=/app/data/table-state.json
+MINHWATU_ADMIN_PASSWORD=
 ```
+
+Set a unique administrator password of at least 16 characters for the first production start or when migrating a store that still uses the development password. A previously configured administrator password is retained.
 
 Do not expose port `8080` publicly unless you intentionally want direct access to the Node server.
 
@@ -190,6 +194,7 @@ Reconnect to the server, then:
 ```bash
 cd ~/Minhwatu
 cp .env.example .env
+# Set MINHWATU_ADMIN_PASSWORD in .env before starting production.
 ./deploy/lightsail/deploy.sh
 curl http://127.0.0.1/health
 ```

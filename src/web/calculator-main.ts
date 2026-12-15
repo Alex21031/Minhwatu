@@ -1,4 +1,5 @@
 import "./calculator.css";
+import "./preferences.css";
 
 import {
   applyExclusiveYakSelection,
@@ -9,6 +10,7 @@ import {
   type CalculatorYakSelectionState,
   type HistoryRoundEntry
 } from "./calculator-logic.js";
+import { bindPreferences, formatWon, getLocaleTag, renderPreferences, tr } from "./preferences.js";
 
 interface CalculatorState {
   baseCardScoreInput: string;
@@ -21,6 +23,14 @@ interface CalculatorState {
 
 const HISTORY_STORAGE_KEY = "minhwatu.settlement-calculator.history.v1";
 const HISTORY_BACKUP_STORAGE_KEY = "minhwatu.settlement-calculator.history.backup.v1";
+const RUSSIAN_YAK_LABELS: Readonly<Partial<Record<number, string>>> = {
+  1: "Январь · Сосна и журавль",
+  2: "Февраль · Слива и соловей",
+  3: "Март · Цветущая сакура",
+  8: "Август · Холм и луна",
+  11: "Ноябрь · Павловния",
+  12: "Декабрь · Дождь"
+};
 const appRoot = document.querySelector<HTMLDivElement>("#calculator-app");
 
 if (appRoot === null) {
@@ -30,6 +40,7 @@ if (appRoot === null) {
 let state = createInitialState();
 
 bindEvents();
+bindPreferences(render);
 render();
 
 function createInitialState(): CalculatorState {
@@ -251,6 +262,8 @@ function clearHistory(): void {
 }
 
 function render(): void {
+  const title = tr("정산 계산기", "Калькулятор очков");
+  document.title = tr("민화투 정산 계산기", "Калькулятор очков минхвату");
   const latestRound = state.latestRound ?? state.history.at(-1) ?? null;
   const historySummary = summarizeHistory(state.history);
   const totalAmountToneClass =
@@ -270,31 +283,27 @@ function render(): void {
 
   appRoot.innerHTML = `
     <main class="calc-shell">
+      <div class="calc-toolbar">
+        <a class="calc-back" href="/">← ${tr("게임으로", "К игре")}</a>
+        ${renderPreferences()}
+      </div>
       <section class="calc-hero">
         <div>
-          <p class="calc-eyebrow">Settlement Tool</p>
-          <h1>Калькулятор очков и “Yak”</h1>
-          <p class="calc-lede">
-            Использует те же правила расчёта, что и основной проект. Введите базовые очки по картам, отметьте месячные “Yak” у себя и у соперника,
-            и калькулятор посчитает вступительный взнос, бонусы и штрафы за “Yak”, итоговые очки и денежный результат.
-          </p>
+          <h1>${title}</h1>
+          <p class="calc-lede">${tr("화투 점수와 약을 입력하면 참가비, 약 점수, 최종 정산액을 계산할 수 있어요.", "Введите очки по картам и отметьте як, чтобы рассчитать взнос, поправки за як и сумму расчёта.")}</p>
         </div>
         <div class="calc-hero-stats">
           <article class="calc-stat">
-            <span class="calc-stat-label">Сыграно раундов</span>
-            <strong>${historySummary.roundCount}</strong>
+            <span class="calc-stat-label">${tr("정산 횟수", "Раундов")}</span>
+            <strong>${historySummary.roundCount.toLocaleString(getLocaleTag())}</strong>
           </article>
           <article class="calc-stat">
-            <span class="calc-stat-label">Текущий итог</span>
-            <strong class="${totalAmountToneClass}">${formatCurrency(historySummary.totalAmountWon)}</strong>
+            <span class="calc-stat-label">${tr("누적 정산액", "Общий итог")}</span>
+            <strong class="${totalAmountToneClass}">${formatWon(historySummary.totalAmountWon, "exceptZero")}</strong>
           </article>
           <article class="calc-stat">
-            <span class="calc-stat-label">Последний результат</span>
-            <strong class="${latestAmountToneClass}">${latestRound === null ? "Нет расчёта" : formatCurrency(latestRound.amountWon)}</strong>
-          </article>
-          <article class="calc-stat">
-            <span class="calc-stat-label">Переход</span>
-            <strong><a href="/" style="color: inherit;">Вернуться в игру</a></strong>
+            <span class="calc-stat-label">${tr("최근 정산액", "Последний итог")}</span>
+            <strong class="${latestAmountToneClass}">${latestRound === null ? "—" : formatWon(latestRound.amountWon, "exceptZero")}</strong>
           </article>
         </div>
       </section>
@@ -304,43 +313,42 @@ function render(): void {
           <section class="calc-panel">
             <div class="calc-panel-header">
               <div>
-                <h2>Ввод</h2>
-                <p class="calc-hint">Введите базовые очки карт, выберите месячные “Yak” у обеих сторон и укажите тариф денежного расчёта.</p>
+                <h2>${tr("점수 입력", "Ввод очков")}</h2>
               </div>
-              <span class="calc-badge">Round Input</span>
             </div>
 
             <div class="calc-input-grid">
               <div class="calc-field">
-                <label for="base-card-score-input">Базовые очки карт</label>
+                <label for="base-card-score-input">${tr("기본 카드 점수", "Базовые очки по картам")}</label>
                 <input
                   id="base-card-score-input"
                   class="calc-input"
                   type="number"
                   inputmode="numeric"
-                  placeholder="например: 70"
+                  placeholder="${tr("예: 70", "Например, 70")}"
+                  aria-describedby="base-card-score-hint"
                   value="${escapeAttribute(state.baseCardScoreInput)}"
                 />
-                <p class="calc-hint">Введите сумму очков по собранным картам до вычета вступительного взноса.</p>
+                <p class="calc-hint" id="base-card-score-hint">${tr("참가비를 빼기 전, 모은 패의 점수를 입력하세요.", "Укажите сумму очков по собранным картам до вычета взноса.")}</p>
               </div>
 
               <div class="calc-field">
-                <label>Денежный тариф</label>
-                <div class="rate-selector">
-                  ${renderPayoutRateOption(500, "5 очков = 500 вон")}
-                  ${renderPayoutRateOption(100, "5 очков = 100 вон")}
+                <span id="payout-rate-label" class="calc-field-label">${tr("정산 단가", "Тариф расчёта")}</span>
+                <div class="rate-selector" role="group" aria-labelledby="payout-rate-label">
+                  ${renderPayoutRateOption(500)}
+                  ${renderPayoutRateOption(100)}
                 </div>
               </div>
 
               <div class="yak-panels">
-                ${renderYakPanel("mine", "Мои Yak", "Отметьте все месячные Yak, которые собрали вы.")}
-                ${renderYakPanel("opponent", "Yak соперника", "Отметьте все месячные Yak, которые собрал соперник.")}
+                ${renderYakPanel("mine", tr("내 약", "Мой як"))}
+                ${renderYakPanel("opponent", tr("상대 약", "Як соперника"))}
               </div>
 
               <div class="calc-actions">
-                <button class="primary-button" data-action="calculate">Рассчитать</button>
-                <button class="secondary-button" data-action="reset-inputs">Сбросить ввод</button>
-                <button class="danger-button" data-action="clear-history">Очистить историю</button>
+                <button class="primary-button" data-action="calculate">${tr("정산 계산", "Рассчитать")}</button>
+                <button class="secondary-button" data-action="reset-inputs">${tr("입력 초기화", "Сбросить ввод")}</button>
+                <button class="danger-button" data-action="clear-history">${tr("기록 모두 지우기", "Очистить историю")}</button>
               </div>
             </div>
           </section>
@@ -352,15 +360,13 @@ function render(): void {
           <section class="calc-panel">
             <div class="calc-panel-header">
               <div>
-                <h2>История</h2>
-                <p class="calc-hint">Сохраняйте результаты по раундам и смотрите общий накопленный итог.</p>
+                <h2>${tr("정산 기록", "История расчётов")}</h2>
               </div>
-              <span class="calc-badge">History</span>
             </div>
             <div class="history-summary">
               <div>
-                <strong>Раундов: ${historySummary.roundCount}</strong>
-                <div class="history-meta ${totalAmountToneClass}">Суммарно по деньгам: ${formatCurrency(historySummary.totalAmountWon)}</div>
+                <strong>${tr(`총 ${historySummary.roundCount}판`, `Раундов: ${historySummary.roundCount}`)}</strong>
+                <div class="history-meta ${totalAmountToneClass}">${tr("누적 정산액", "Общий итог")} ${formatWon(historySummary.totalAmountWon, "exceptZero")}</div>
               </div>
             </div>
             ${renderHistoryList()}
@@ -371,18 +377,14 @@ function render(): void {
   `;
 }
 
-function renderYakPanel(owner: "mine" | "opponent", title: string, hint: string): string {
+function renderYakPanel(owner: "mine" | "opponent", title: string): string {
   const selections = owner === "mine" ? state.myPresetSelections : state.opponentPresetSelections;
   const oppositeSelections = owner === "mine" ? state.opponentPresetSelections : state.myPresetSelections;
 
   return `
     <section class="yak-panel">
-      <div>
-        <h3>${title}</h3>
-        <p class="calc-hint">${hint}</p>
-      </div>
+      <h3>${title}</h3>
       <div class="yak-group">
-        <h3>Yak из основного проекта</h3>
         <div class="yak-list">
           ${CALCULATOR_YAK_PRESETS.map((preset) => {
             const selection = selections.find((entry) => entry.month === preset.month);
@@ -399,10 +401,9 @@ function renderYakPanel(owner: "mine" | "opponent", title: string, hint: string)
                   ${isLocked ? "disabled" : ""}
                 />
                 <span class="yak-copy">
-                  <strong>${preset.penalty}</strong>
-                  <span>Бонус +${preset.bonus} / штраф соперникам -${preset.penalty}</span>
+                  <strong>${formatYakLabel(preset.month)}</strong>
+                  <span>${tr(`보너스 +${preset.bonus}점 · 상대 감점 −${preset.penalty}점`, `Бонус +${preset.bonus} · штраф соперникам −${preset.penalty}`)}</span>
                 </span>
-                <span class="yak-value-chip">${preset.penalty} очк.</span>
               </label>
             `;
           }).join("")}
@@ -418,12 +419,10 @@ function renderLatestResult(latestRound: HistoryRoundEntry | null): string {
       <section class="calc-panel">
         <div class="calc-panel-header">
           <div>
-            <h2>Результат</h2>
-            <p class="calc-hint">После расчёта здесь появятся итог за раунд и подробная расшифровка.</p>
+            <h2>${tr("최근 정산", "Последний расчёт")}</h2>
           </div>
-          <span class="calc-badge">Result</span>
         </div>
-        <div class="empty-state">Пока нет рассчитанного результата.</div>
+        <div class="empty-state">${tr("아직 계산한 결과가 없어요.", "Расчётов пока нет.")}</div>
       </section>
     `;
   }
@@ -432,72 +431,59 @@ function renderLatestResult(latestRound: HistoryRoundEntry | null): string {
     <section class="calc-panel">
       <div class="calc-panel-header">
         <div>
-          <h2>Последний расчёт</h2>
-          <p class="calc-hint">Результат ${latestRound.roundNumber}-го раунда по тем же формулам, что и в основном проекте.</p>
+          <h2>${tr("최근 정산", "Последний расчёт")}</h2>
         </div>
-        <span class="calc-badge">Раунд ${latestRound.roundNumber}</span>
+        <span class="calc-badge">${formatRoundNumber(latestRound.roundNumber)}</span>
       </div>
 
       <div class="result-grid">
         <article class="result-total">
-          <span class="calc-stat-label">Итоговые очки</span>
+          <span class="calc-stat-label">${tr("최종 점수", "Итоговые очки")}</span>
           <div class="result-score ${latestRound.finalScore >= 0 ? "positive" : "negative"}">${formatSignedScore(latestRound.finalScore)}</div>
           <div class="history-meta">${formatDateTime(latestRound.createdAt)}</div>
         </article>
         <article class="result-detail">
           <div class="result-metrics">
             <div class="metric-card">
-              <span>Базовые очки</span>
+              <span>${tr("기본 점수", "Базовые очки")}</span>
               <strong>${formatSignedScore(latestRound.baseCardScore)}</strong>
             </div>
             <div class="metric-card">
-              <span>Вступительный взнос</span>
+              <span>${tr("참가비", "Вступительный взнос")}</span>
               <strong>${formatSignedScore(latestRound.entryFee)}</strong>
             </div>
             <div class="metric-card">
-              <span>Чистый эффект Yak</span>
+              <span>${tr("약 점수 합계", "Итоговая поправка за як")}</span>
               <strong>${formatSignedScore(latestRound.yakNetScore)}</strong>
             </div>
             <div class="metric-card">
-              <span>Бонус моих Yak</span>
+              <span>${tr("내 약 보너스", "Бонус за мой як")}</span>
               <strong>${formatSignedScore(latestRound.myYakTotal)}</strong>
             </div>
             <div class="metric-card">
-              <span>Штраф от Yak соперника</span>
+              <span>${tr("상대 약 감점", "Штраф за як соперника")}</span>
               <strong>${formatSignedScore(-latestRound.opponentYakPenaltyTotal)}</strong>
             </div>
             <div class="metric-card">
-              <span>Денежный итог</span>
-              <strong>${formatCurrency(latestRound.amountWon)}</strong>
+              <span>${tr("정산액", "Сумма расчёта")}</span>
+              <strong>${formatWon(latestRound.amountWon, "exceptZero")}</strong>
             </div>
             <div class="metric-card">
-              <span>Тариф</span>
-              <strong>5 очков = ${latestRound.moneyPerFivePoints} вон</strong>
+              <span>${tr("정산 단가", "Тариф")}</span>
+              <strong>${formatPayoutRate(latestRound.moneyPerFivePoints)}</strong>
             </div>
           </div>
         </article>
       </div>
 
-      <div class="line-item-list">
-        ${latestRound.lineItems.length === 0
-          ? `<div class="empty-state">В этом раунде Yak не выбраны.</div>`
-          : latestRound.lineItems.map((item) => `
-            <div class="line-item ${item.side}">
-              <div>
-                <strong>${item.side === "mine" ? "Мой Yak" : "Yak соперника"} · ${item.label}</strong>
-                <small>${item.side === "mine" ? "добавляется к моим очкам" : "вычитается из моих очков"}</small>
-              </div>
-              <strong>${formatSignedScore(item.impact)}</strong>
-            </div>
-          `).join("")}
-      </div>
+      ${renderYakLineItems(latestRound.lineItems)}
     </section>
   `;
 }
 
 function renderHistoryList(): string {
   if (state.history.length === 0) {
-    return `<div class="empty-state">История пока пуста.</div>`;
+    return `<div class="empty-state">${tr("저장된 정산 기록이 없어요.", "История пока пуста.")}</div>`;
   }
 
   return `
@@ -506,41 +492,48 @@ function renderHistoryList(): string {
         <article class="history-card">
           <div class="history-header">
             <div>
-              <strong>Раунд ${entry.roundNumber}</strong>
+              <strong>${formatRoundNumber(entry.roundNumber)}</strong>
               <div class="history-meta">${formatDateTime(entry.createdAt)}</div>
             </div>
-            <div class="history-round-money ${entry.amountWon >= 0 ? "positive" : "negative"}">${formatCurrency(entry.amountWon)}</div>
+            <div class="history-round-money ${entry.amountWon >= 0 ? "positive" : "negative"}">${formatWon(entry.amountWon, "exceptZero")}</div>
           </div>
           <div class="history-summary">
             <div class="history-tags">
-              <span class="history-tag history-tag-strong">Деньги ${formatCurrency(entry.amountWon)}</span>
-              <span class="history-tag">Очки ${formatSignedScore(entry.finalScore)}</span>
-              <span class="history-tag">База ${formatSignedScore(entry.baseCardScore)}</span>
-              <span class="history-tag">Yak ${formatSignedScore(entry.yakNetScore)}</span>
-              <span class="history-tag">Тариф ${entry.moneyPerFivePoints}</span>
+              <span class="history-tag">${tr("최종 점수", "Очки")} ${formatSignedScore(entry.finalScore)}</span>
+              <span class="history-tag">${tr("기본 점수", "База")} ${formatSignedScore(entry.baseCardScore)}</span>
+              <span class="history-tag">${tr("약 점수", "Як")} ${formatSignedScore(entry.yakNetScore)}</span>
+              <span class="history-tag">${formatPayoutRate(entry.moneyPerFivePoints)}</span>
             </div>
-            <button class="ghost-button" data-action="delete-history-entry" data-entry-id="${entry.id}">Удалить</button>
+            <button class="ghost-button" data-action="delete-history-entry" data-entry-id="${escapeAttribute(entry.id)}">${tr("삭제", "Удалить")}</button>
           </div>
-          <div class="line-item-list">
-            ${entry.lineItems.length === 0
-              ? `<div class="empty-state">Yak не выбраны</div>`
-              : entry.lineItems.map((item) => `
-                <div class="line-item ${item.side}">
-                  <div>
-                    <strong>${item.label}</strong>
-                    <small>${item.side === "mine" ? "мой Yak" : "Yak соперника"}</small>
-                  </div>
-                  <strong>${formatSignedScore(item.impact)}</strong>
-                </div>
-              `).join("")}
-          </div>
+          ${renderYakLineItems(entry.lineItems)}
         </article>
       `).join("")}
     </div>
   `;
 }
 
-function renderPayoutRateOption(rate: 500 | 100, label: string): string {
+function renderYakLineItems(items: HistoryRoundEntry["lineItems"]): string {
+  if (items.length === 0) {
+    return `<div class="empty-state">${tr("선택한 약이 없어요.", "Як не отмечен.")}</div>`;
+  }
+
+  return `
+    <div class="line-item-list">
+      ${items.map((item) => `
+        <div class="line-item ${item.side}">
+          <div>
+            <strong>${formatYakLabel(item.month)}</strong>
+            <small>${item.side === "mine" ? tr("내 약", "Мой як") : tr("상대 약", "Як соперника")}</small>
+          </div>
+          <strong>${formatSignedScore(item.impact)}</strong>
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function renderPayoutRateOption(rate: 500 | 100): string {
   return `
     <label class="rate-option">
       <input
@@ -549,7 +542,7 @@ function renderPayoutRateOption(rate: 500 | 100, label: string): string {
         value="${rate}"
         ${state.payoutRatePerFivePoints === rate ? "checked" : ""}
       />
-      <span>${label}</span>
+      <span>${formatPayoutRate(rate)}</span>
     </label>
   `;
 }
@@ -560,20 +553,24 @@ function parseInteger(value: string): number {
 }
 
 function formatSignedScore(value: number): string {
-  if (value > 0) {
-    return `+${value}`;
-  }
-
-  return `${value}`;
+  return value.toLocaleString(getLocaleTag(), { signDisplay: "exceptZero" });
 }
 
-function formatCurrency(value: number): string {
-  const absoluteValue = Math.abs(value).toLocaleString("ru-RU");
-  return value >= 0 ? `+${absoluteValue} вон` : `-${absoluteValue} вон`;
+function formatPayoutRate(rate: number): string {
+  return tr(`5점당 ${formatWon(rate)}`, `${formatWon(rate)} за 5 очков`);
+}
+
+function formatYakLabel(month: number): string {
+  const koreanName = CALCULATOR_YAK_PRESETS.find((preset) => preset.month === month)?.label;
+  return tr(koreanName ?? `${month}월 약`, RUSSIAN_YAK_LABELS[month] ?? `Як · месяц ${month}`);
+}
+
+function formatRoundNumber(roundNumber: number): string {
+  return tr(`${roundNumber}판`, `Раунд ${roundNumber}`);
 }
 
 function formatDateTime(value: string): string {
-  return new Intl.DateTimeFormat("ru-RU", {
+  return new Intl.DateTimeFormat(getLocaleTag(), {
     dateStyle: "medium",
     timeStyle: "short"
   }).format(new Date(value));

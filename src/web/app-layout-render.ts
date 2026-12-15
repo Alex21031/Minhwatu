@@ -1,59 +1,37 @@
+import { getOnlinePhaseLabel, type OnlinePhase } from "./app-copy.js";
+import { escapeHtml } from "./html.js";
+import { tr } from "./preferences.js";
+
 interface RenderActiveRoomWorkspaceArgs {
-  titleOwner: string;
+  titleOwner: string | null;
   roomId: string | null;
   playerCount: number;
-  phaseLabel: string;
+  phase: OnlinePhase;
   isFocusedPlay: boolean;
   tableHtml: string;
   onlineLobbyHtml: string;
   roomMetaHtml: string;
 }
 
-export function renderMainColumnView(hasActiveOnlineRoom: boolean, homeMenuHtml: string, activeRoomWorkspaceHtml: string): string {
-  if (!hasActiveOnlineRoom) {
-    return homeMenuHtml;
-  }
-
-  return activeRoomWorkspaceHtml;
-}
-
 export function renderActiveRoomWorkspaceView(args: RenderActiveRoomWorkspaceArgs): string {
+  const owner = escapeHtml(args.titleOwner ?? tr("미정", "не назначен"));
+  const phase = args.isFocusedPlay ? tr("대전", "Партия") : getOnlinePhaseLabel(args.phase);
   return `
-    <section class="room-studio ${args.isFocusedPlay ? "room-studio-focus" : ""}">
+    <section class="match-room ${args.isFocusedPlay ? "match-room-live" : ""}" data-phase="${args.phase}">
+      <header class="match-room-header">
+        <div>
+          <p>${tr(`대전방 · ${owner} 방장`, `Комната · Владелец: ${owner}`)}</p>
+          <h1>${escapeHtml(args.roomId ?? tr("대전방", "Комната"))}</h1>
+        </div>
+        <span class="match-room-phase">${phase} · ${tr(`${args.playerCount}명`, `игроков: ${args.playerCount}`)}</span>
+      </header>
+      ${args.tableHtml}
       ${args.isFocusedPlay ? "" : `
-      <aside class="room-player-column">
-        ${args.roomMetaHtml}
-      </aside>
+        <div class="match-room-side">
+          ${args.roomMetaHtml}
+          ${args.onlineLobbyHtml}
+        </div>
       `}
-      <section class="room-main-column">
-        <section class="panel room-console-shell">
-          <div class="room-console-header">
-            <div>
-              <span class="eyebrow">Private Room</span>
-              <h2>${args.titleOwner}'s Room</h2>
-              <p class="panel-copy">Authoritative multiplayer room ${args.roomId ?? "idle"} with synchronized setup and live turn control.</p>
-            </div>
-            <div class="chips board-header-chips">
-              <span class="chip">Players ${args.playerCount}</span>
-              <span class="chip">Phase ${args.phaseLabel}</span>
-            </div>
-          </div>
-          <div class="room-console-body ${args.isFocusedPlay ? "room-console-body-focus" : ""}">
-            <div class="live-table-column">
-              ${args.tableHtml}
-            </div>
-            ${args.isFocusedPlay ? "" : `
-            <aside class="live-command-column">
-              ${args.onlineLobbyHtml}
-            </aside>
-            `}
-          </div>
-        </section>
-      </section>
     </section>
   `;
-}
-
-export function renderRightRailView(roomMetaHtml: string): string {
-  return roomMetaHtml;
 }

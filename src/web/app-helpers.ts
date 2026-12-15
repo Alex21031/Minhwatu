@@ -14,7 +14,7 @@ export function getOnlinePlayer(room: RoomView | null, playerId: string | null):
     return null;
   }
 
-  return room.players.find((player) => player.playerId === playerId) ?? null;
+  return room.players.find((player) => player.playerId === playerId || player.roundPlayerId === playerId) ?? null;
 }
 
 export function sortOnlineRoomPlayersBySeat(players: RoomView["players"]): RoomView["players"] {
@@ -22,7 +22,7 @@ export function sortOnlineRoomPlayersBySeat(players: RoomView["players"]): RoomV
 }
 
 export function getOrderedOnlinePlayerIds(
-  playerIds: string[],
+  playerIds: readonly string[],
   getSeatIndex: (playerId: string) => number
 ): string[] {
   return [...playerIds].sort((left, right) => getSeatIndex(left) - getSeatIndex(right));

@@ -74,10 +74,12 @@ export function bindAnonymousAuthEvents(args: BindAnonymousAuthEventsArgs): void
   document.querySelector<HTMLInputElement>("#auth-signup-password")?.addEventListener("input", (event) => {
     args.onUpdateAuthField("signupPassword", (event.currentTarget as HTMLInputElement).value);
   });
-  document.querySelector<HTMLButtonElement>("#auth-login-submit")?.addEventListener("click", () => {
+  document.querySelector<HTMLFormElement>("#auth-login-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
     args.onSubmitLogin();
   });
-  document.querySelector<HTMLButtonElement>("#auth-signup-submit")?.addEventListener("click", () => {
+  document.querySelector<HTMLFormElement>("#auth-signup-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
     args.onSubmitSignup();
   });
 }
@@ -102,14 +104,22 @@ export function bindAuthenticatedEvents(args: BindAuthenticatedEventsArgs): void
     args.onUpdateOnlineField("displayNameInput", (event.currentTarget as HTMLInputElement).value);
   });
 
-  document.querySelector<HTMLInputElement>("#online-room-id")?.addEventListener("change", (event) => {
+  document.querySelector<HTMLInputElement>("#online-room-id")?.addEventListener("input", (event) => {
     args.onUpdateOnlineField("roomIdInput", (event.currentTarget as HTMLInputElement).value);
   });
 
   document.querySelector<HTMLButtonElement>("#auth-logout")?.addEventListener("click", args.onLogout);
   document.querySelector<HTMLButtonElement>("#auth-logout-settings")?.addEventListener("click", args.onLogout);
-  document.querySelector<HTMLButtonElement>("#online-create-room")?.addEventListener("click", args.onCreateRoom);
-  document.querySelector<HTMLButtonElement>("#online-join-room")?.addEventListener("click", args.onJoinRoom);
+  document.querySelector<HTMLButtonElement>("#online-create-room")?.addEventListener("click", (event) => {
+    const button = event.currentTarget as HTMLButtonElement;
+    if (button.form?.reportValidity()) {
+      args.onCreateRoom();
+    }
+  });
+  document.querySelector<HTMLFormElement>("#online-room-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    args.onJoinRoom();
+  });
   document.querySelector<HTMLButtonElement>("#online-refresh-room-list")?.addEventListener("click", args.onRefreshPublicRooms);
   document.querySelector<HTMLButtonElement>("#online-leave-room")?.addEventListener("click", args.onLeaveRoom);
   document.querySelector<HTMLButtonElement>("#online-leave-room-dock")?.addEventListener("click", args.onLeaveRoom);

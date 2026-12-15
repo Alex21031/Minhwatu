@@ -100,4 +100,4 @@ Live account maintenance:
 
 - Purge every non-admin account from the live persistent store:
   - `docker compose exec app node build/server/server/tools/purge-player-accounts.js`
-- Keep `admin` / `admin1234` as the default admin account after the purge.
+- The purge keeps the existing `admin` account and its password. For the first production start or an account store that still uses the development password, set `MINHWATU_ADMIN_PASSWORD` in the server's `.env` to a unique password of at least 16 characters.

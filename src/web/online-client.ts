@@ -196,7 +196,7 @@ export function createOnlineClient(args: CreateOnlineClientArgs) {
         ...currentState,
         online: {
           ...currentState.online,
-          error: "roomId is required."
+          error: "방 이름을 입력해 주세요."
         }
       });
       args.render();
@@ -288,7 +288,9 @@ export function createOnlineClient(args: CreateOnlineClientArgs) {
               syncedActionLog: message.actionLog,
               roundHistory: message.roundHistory,
               displayNameInput: connectedPlayer?.displayName ?? latestState.online.displayNameInput,
-              roomIdInput: message.room.roomId,
+              roomIdInput: latestState.online.syncedRoom?.roomId === message.room.roomId
+                ? latestState.online.roomIdInput
+                : message.room.roomId,
               error: null
             }
           });

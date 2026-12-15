@@ -1,3 +1,7 @@
+import { escapeHtml } from "./html.js";
+import { renderFeedback } from "./client-feedback.js";
+import { renderPreferences, tr } from "./preferences.js";
+
 interface RenderAuthLandingArgs {
   loginSelected: boolean;
   error: string | null;
@@ -7,31 +11,34 @@ interface RenderAuthLandingArgs {
   signupName: string;
   signupPassword: string;
   busy: boolean;
+  checking: boolean;
 }
 
 interface RenderHomeMenuRootArgs {
-  connectionLabel: string;
-  balanceLabel: string;
   identityLabel: string;
-  phaseLabel: string;
-  serverUrl: string;
-  roomLabel: string;
-  playerCount: number;
   matchButtonHtml: string;
   calculatorButtonHtml: string;
   spectateButtonHtml: string;
   settingsButtonHtml: string;
-  statusRailHtml: string;
 }
 
 interface RenderHomeMenuSectionPageArgs {
-  eyebrow: string;
   title: string;
   description: string;
-  tag: string;
-  toneClass: string;
   panelHtml: string;
-  statusRailHtml: string;
+}
+
+export function renderBrand(): string {
+  return `<div class="site-brand"><span class="brand-stamp" aria-hidden="true">花</span><span>${tr("민화투", "Минхвату")}<small>PLAY HWATU</small></span></div>`;
+}
+
+function renderCardFan(): string {
+  return `<div class="hwatu-fan" aria-hidden="true">
+    <span class="hwatu-fan-orbit"></span>
+    <img class="fan-pine" src="/cards/minhwatu/exported/01_1.png" alt="" />
+    <img class="fan-maple" src="/cards/minhwatu/exported/10_1.png" alt="" />
+    <img class="fan-blossom" src="/cards/minhwatu/exported/03_1.png" alt="" />
+  </div>`;
 }
 
 export function renderAuthLandingView(args: RenderAuthLandingArgs): string {
@@ -43,69 +50,63 @@ export function renderAuthLandingView(args: RenderAuthLandingArgs): string {
     signupUserId,
     signupName,
     signupPassword,
-    busy
+    busy,
+    checking
   } = args;
 
   return `
-    <div class="shell auth-shell">
+    <div class="site-frame auth-frame">
+      <header class="site-header">${renderBrand()}${renderPreferences()}</header>
       <main class="auth-layout">
-        <section class="panel board auth-stage">
-          <div class="auth-stage-copy">
-            <span class="eyebrow">Minhwatu Online</span>
-            <h1>로그인 후 입장</h1>
-            <p class="lede">사이트 첫 진입은 항상 로그인 화면으로 시작합니다. 로그인 또는 회원가입을 완료해야만 메인 로비와 게임에 접근할 수 있습니다.</p>
-            <div class="chips">
-              <span class="chip">5-7인 온라인</span>
-              <span class="chip">실시간 관전</span>
-              <span class="chip">즉시 잔고 반영</span>
-            </div>
+        <section class="hwatu-hero auth-stage">
+          <div class="hwatu-hero-copy">
+            <span class="hero-caption">${tr("5인 온라인 대전", "Онлайн-игра для пятерых")}</span>
+            <h1>${tr("친구들과<br />민화투 한 판", "Минхвату<br />с друзьями")}</h1>
+            <p>${tr("방을 열고 친구들을 초대해 보세요.", "Создайте комнату и пригласите друзей.")}</p>
           </div>
+          ${renderCardFan()}
         </section>
-        <section class="panel auth-panel">
-          <div class="auth-tab-row">
-            <button class="secondary-button ${loginSelected ? "auth-tab-active" : ""}" id="auth-show-login">로그인</button>
-            <button class="secondary-button ${loginSelected ? "" : "auth-tab-active"}" id="auth-show-signup">회원가입</button>
+        <section class="auth-panel" aria-labelledby="auth-title">
+          <h2 id="auth-title">${loginSelected ? tr("로비 입장", "Вход в игру") : tr("계정 만들기", "Создание аккаунта")}</h2>
+          <div class="auth-tab-row" role="group" aria-label="${tr("계정 메뉴", "Аккаунт")}">
+            <button type="button" class="${loginSelected ? "auth-tab-active" : ""}" id="auth-show-login" aria-pressed="${loginSelected}" ${busy || checking ? "disabled" : ""}>${tr("로그인", "Вход")}</button>
+            <button type="button" class="${loginSelected ? "" : "auth-tab-active"}" id="auth-show-signup" aria-pressed="${!loginSelected}" ${busy || checking ? "disabled" : ""}>${tr("회원가입", "Регистрация")}</button>
           </div>
-          ${
-            error === null
-              ? ""
-              : `<p class="panel-copy"><strong>오류:</strong> ${error}</p>`
-          }
+          ${renderFeedback(error)}
           ${
             loginSelected
               ? `
-                <div class="auth-form">
+                <form class="auth-form" id="auth-login-form">
                   <label class="field">
-                    <span>ID</span>
-                    <input id="auth-login-user-id" type="text" value="${loginUserId}" />
+                    <span>${tr("아이디", "Логин")}</span>
+                    <input id="auth-login-user-id" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" type="text" value="${escapeHtml(loginUserId)}" required />
                   </label>
                   <label class="field">
-                    <span>비밀번호</span>
-                    <input id="auth-login-password" type="password" value="${loginPassword}" />
+                    <span>${tr("비밀번호", "Пароль")}</span>
+                    <input id="auth-login-password" name="password" autocomplete="current-password" type="password" value="${escapeHtml(loginPassword)}" required />
                   </label>
-                  <button id="auth-login-submit" class="primary-button" ${busy ? "disabled" : ""}>로그인</button>
-                </div>
+                  <button id="auth-login-submit" type="submit" class="primary-button" ${busy || checking ? "disabled" : ""}>${checking ? tr("로그인 확인 중…", "Проверка сеанса…") : busy ? tr("로그인 중…", "Вход…") : tr("로그인", "Войти")}</button>
+                </form>
               `
               : `
-                <div class="auth-form">
+                <form class="auth-form" id="auth-signup-form">
                   <label class="field">
-                    <span>ID</span>
-                    <input id="auth-signup-user-id" type="text" value="${signupUserId}" />
+                    <span>${tr("아이디", "Логин")}</span>
+                    <input id="auth-signup-user-id" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" type="text" value="${escapeHtml(signupUserId)}" required />
                   </label>
                   <label class="field">
-                    <span>이름</span>
-                    <input id="auth-signup-name" type="text" value="${signupName}" />
+                    <span>${tr("게임에서 사용할 이름", "Имя в игре")}</span>
+                    <input id="auth-signup-name" name="nickname" autocomplete="nickname" type="text" value="${escapeHtml(signupName)}" required />
                   </label>
                   <label class="field">
-                    <span>비밀번호</span>
-                    <input id="auth-signup-password" type="password" value="${signupPassword}" />
+                    <span>${tr("비밀번호", "Пароль")}</span>
+                    <input id="auth-signup-password" name="password" autocomplete="new-password" type="password" value="${escapeHtml(signupPassword)}" required />
                   </label>
-                  <button id="auth-signup-submit" class="primary-button" ${busy ? "disabled" : ""}>회원가입</button>
-                </div>
+                  <button id="auth-signup-submit" type="submit" class="primary-button" ${busy ? "disabled" : ""}>${busy ? tr("가입 중…", "Создаём аккаунт…") : tr("가입하기", "Зарегистрироваться")}</button>
+                </form>
               `
           }
-          <p class="panel-copy auth-footer-note">Account and balance rules are enforced on the server. Client access is gated behind a valid session token.</p>
-          <a class="secondary-button auth-calculator-link" href="/calculator.html">Open Score Calculator</a>
+          <a class="auth-calculator-link" href="/calculator.html">${tr("정산 계산기", "Калькулятор очков")} <span aria-hidden="true">↗</span></a>
         </section>
       </main>
     </div>
@@ -114,101 +115,46 @@ export function renderAuthLandingView(args: RenderAuthLandingArgs): string {
 
 export function renderHomeMenuRootView(args: RenderHomeMenuRootArgs): string {
   const {
-    connectionLabel,
-    balanceLabel,
     identityLabel,
-    phaseLabel,
-    serverUrl,
-    roomLabel,
-    playerCount,
     matchButtonHtml,
     calculatorButtonHtml,
     spectateButtonHtml,
-    settingsButtonHtml,
-    statusRailHtml
+    settingsButtonHtml
   } = args;
 
   return `
-    <section class="panel board home-menu-shell home-launch-shell">
-      <div class="home-launch-grid">
-        <div class="home-launch-main">
-          <section class="home-showcase-card">
-            <div class="home-showcase-header">
-              <div>
-                <span class="eyebrow">Minhwatu Network</span>
-                <p class="home-showcase-kicker">Five-player online table with server-authoritative flow</p>
-              </div>
-              <span class="home-showcase-badge">${connectionLabel}</span>
-            </div>
-            <div class="home-showcase-copy">
-              <h2>민화투 온라인</h2>
-              <p class="panel-copy">방 생성, 준비, 기권, 배패, 실시간 턴 진행까지 한 흐름으로 이어지는 멀티플레이 클라이언트입니다.</p>
-            </div>
-            <div class="home-showcase-metrics">
-              <article class="home-metric-card">
-                <span class="mini-label">Wallet</span>
-                <strong>${balanceLabel}</strong>
-              </article>
-              <article class="home-metric-card">
-                <span class="mini-label">Identity</span>
-                <strong>${identityLabel}</strong>
-              </article>
-              <article class="home-metric-card">
-                <span class="mini-label">Phase</span>
-                <strong>${phaseLabel}</strong>
-              </article>
-            </div>
-            <div class="home-showcase-strip">
-              <span class="chip">Server ${serverUrl}</span>
-              <span class="chip">Room ${roomLabel}</span>
-              <span class="chip">Players ${playerCount}</span>
-            </div>
-          </section>
-          <section class="home-mode-grid">
-            ${matchButtonHtml}
-            ${calculatorButtonHtml}
-            ${spectateButtonHtml}
-            ${settingsButtonHtml}
-          </section>
+    <div class="launcher">
+      <section class="hwatu-hero launcher-hero">
+        <div class="hwatu-hero-copy">
+          <span class="hero-caption">${tr(`${escapeHtml(identityLabel)}님, 어서 오세요`, `Привет, ${escapeHtml(identityLabel)}!`)}</span>
+          <h1>${tr("민화투 한 판<br />어떠세요?", "Сыграем<br />в минхвату?")}</h1>
+          <p>${tr("방을 만들거나 다른 플레이어의 방에 입장하세요.", "Создайте комнату или присоединитесь к другой игре.")}</p>
+          ${matchButtonHtml}
         </div>
-        ${statusRailHtml}
-      </div>
-    </section>
+        ${renderCardFan()}
+      </section>
+      <nav class="launcher-tools" aria-label="${tr("로비 메뉴", "Меню игры")}">
+        ${calculatorButtonHtml}
+        ${spectateButtonHtml}
+        ${settingsButtonHtml}
+      </nav>
+    </div>
   `;
 }
 
 export function renderHomeMenuSectionPageView(args: RenderHomeMenuSectionPageArgs): string {
   const {
-    eyebrow,
     title,
     description,
-    tag,
-    toneClass,
-    panelHtml,
-    statusRailHtml
+    panelHtml
   } = args;
 
   return `
-    <section class="panel board home-menu-shell home-menu-section-shell">
-      <div class="home-section-layout">
-        <div class="home-section-main">
-          <div class="home-section-banner ${toneClass}">
-            <div class="home-section-banner-top">
-              <button class="secondary-button home-back-button" id="home-back-button">Back</button>
-              <span class="home-section-tag">${tag}</span>
-            </div>
-            <div class="home-section-banner-copy">
-              <span class="eyebrow">${eyebrow}</span>
-              <h2>${title}</h2>
-              <p class="panel-copy">${description}</p>
-            </div>
-          </div>
-          <div class="home-menu-dock home-menu-section-dock">
-            ${panelHtml}
-          </div>
-        </div>
-        ${statusRailHtml}
-      </div>
+    <section class="lobby-page">
+      <button class="secondary-button lobby-back" id="home-back-button"><span aria-hidden="true">←</span> ${tr("로비", "Лобби")}</button>
+      <h1>${title}</h1>
+      <p class="page-description">${description}</p>
+      ${panelHtml}
     </section>
   `;
 }

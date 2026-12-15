@@ -618,9 +618,21 @@ function createRoomSnapshotPayload(
   viewerId: string,
   forceSpectator = false
 ): RoomSnapshotPayload {
+  const setup = snapshot.setupState;
+  const play = snapshot.playState;
+  // Only associate names with IDs already present in this snapshot's public round state.
+  const currentRoundPlayerIds = play !== null
+    ? [...play.activePlayerIds, ...play.spectatorPlayerIds]
+    : setup?.phase === "waiting_for_giveups" || setup?.phase === "ready_to_play"
+      ? [...setup.turnOrder, ...(setup.phase === "ready_to_play" ? setup.spectatorPlayerIds : [])]
+      : [];
+  const publicRoundPlayerIds = [
+    ...currentRoundPlayerIds,
+    ...snapshot.roundHistory.flatMap((entry) => entry.players.map((player) => player.playerId))
+  ];
   return {
     viewer: snapshot.viewer,
-    room: createRoomView(snapshot.room, snapshot.viewer),
+    room: createRoomView(snapshot.room, snapshot.viewer, publicRoundPlayerIds),
     setupState: createRoundSetupStateView(snapshot.setupState, viewerId, forceSpectator ? "spectator" : undefined),
     playState: createPlayStateView(snapshot.playState, viewerId, forceSpectator ? "spectator" : undefined),
     actionLog: snapshot.actionLog,

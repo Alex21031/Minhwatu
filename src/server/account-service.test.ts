@@ -155,6 +155,37 @@ test("account data persists across service restarts when a storage path is confi
   fs.rmSync(tempDirectory, { recursive: true, force: true });
 });
 
+test("production protects the default administrator and preserves existing player data", () => {
+  const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "minhwatu-production-admin-"));
+  const storagePath = path.join(tempDirectory, "accounts.json");
+  const adminPassword = "test-only-production-example";
+
+  try {
+    assert.throws(
+      () => new AccountService({ storagePath, production: true, adminPassword: "" }),
+      /MINHWATU_ADMIN_PASSWORD/
+    );
+
+    const development = new AccountService({ storagePath, production: false });
+    development.signup("alex", "Alex", "pass1234");
+    development.adjustBalance("admin", "alex", 700);
+    assert.throws(
+      () => new AccountService({ storagePath, production: true, adminPassword: "admin1234" }),
+      /MINHWATU_ADMIN_PASSWORD/
+    );
+
+    const production = new AccountService({ storagePath, production: true, adminPassword });
+    assert.throws(() => production.login("admin", "admin1234"), /Invalid ID or password/);
+    assert.equal(production.login("admin", adminPassword).user.role, "admin");
+    assert.equal(production.login("alex", "pass1234").user.balance, 700);
+
+    const restarted = new AccountService({ storagePath, production: true, adminPassword: "" });
+    assert.equal(restarted.login("admin", adminPassword).user.role, "admin");
+  } finally {
+    fs.rmSync(tempDirectory, { recursive: true, force: true });
+  }
+});
+
 test("purgeNonAdminAccounts removes player accounts and keeps admin", () => {
   const service = new AccountService();
   service.signup("alex", "Alex", "pass1234");

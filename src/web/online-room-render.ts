@@ -1,16 +1,15 @@
 import type { AuthenticatedUserView, PublicRoomSummary, RoomView } from "../server/protocol.js";
 import type { OnlineControlState } from "./online-control.js";
+import { renderFeedback } from "./client-feedback.js";
+import { escapeHtml } from "./html.js";
+import { tr } from "./preferences.js";
 
 interface OnlineLobbyRenderArgs {
   controls: OnlineControlState;
   authUser: AuthenticatedUserView | null;
-  connectionStatus: string;
-  roomLabel: string;
   roomIdInput: string;
   availableRooms: PublicRoomSummary[];
-  seatedCount: number;
   syncedRoom: RoomView | null;
-  phaseLabel: string;
   onlineError: string | null;
 }
 
@@ -21,134 +20,72 @@ interface OnlineRoomMetaRenderArgs {
   supportsHostTransfer: boolean;
   supportsKickPlayer: boolean;
   sortedPlayers: readonly RoomView["players"][number][];
-  getPlayerLabel: (playerId: string | null) => string;
 }
 
 export function renderOnlineLobby(args: OnlineLobbyRenderArgs): string {
-  const {
-    controls,
-    authUser,
-    connectionStatus,
-    roomLabel,
-    roomIdInput,
-    availableRooms,
-    seatedCount,
-    syncedRoom,
-    phaseLabel,
-    onlineError
-  } = args;
-  const {
-    isConnected,
-    syncedSetupState,
-    syncedPlayState,
-    connectedPlayer,
-    supportsReadyToggle,
-    supportsDisplayName,
-    supportsHostTransfer,
-    supportsKickPlayer,
-    supportsBots,
-    hasActiveSyncedRound,
-    canToggleReady,
-    canStartByRoster,
-    disconnectedPlayers,
-    notReadyPlayers,
-    canChangeRooms,
-    canLeaveRoom,
-    canAddTestBot,
-    viewerMode,
-    showRoomExitActions
-  } = controls;
-  const isAdmin = authUser?.role === "admin";
+  const { controls, authUser, roomIdInput, availableRooms, syncedRoom, onlineError } = args;
+  const { isConnected, canChangeRooms } = controls;
+  const entryHint = !isConnected
+    ? tr("게임 서버에 연결되면 입장할 수 있어요.", "Войти можно после подключения к серверу.")
+    : !canChangeRooms
+      ? tr("진행 중인 판이 끝나면 다른 방에 입장할 수 있어요.", "Сменить комнату можно после окончания партии.")
+      : tr("새 방을 만든 뒤에는 같은 방 이름을 친구에게 알려 주세요.", "Создайте комнату и сообщите её название друзьям.");
 
   return `
-    <section class="panel command-panel workspace-primary-panel">
-      <div class="section-kicker">
-        <span class="eyebrow">Command Deck</span>
-        <h2>Room Control</h2>
-      </div>
-      ${
-        onlineError === null
-          ? ""
-          : `<div class="command-alert command-alert-error"><strong>Server error</strong><span>${onlineError}</span></div>`
-      }
-      ${
-        isConnected && (!supportsReadyToggle || !supportsDisplayName || !supportsHostTransfer || !supportsKickPlayer || !supportsBots)
-          ? `<div class="command-alert command-alert-warning"><strong>Compatibility</strong><span>The running server is outdated. Restart \`npm run server\` to use ready, display-name, host-transfer, kick, and bot actions.</span></div>`
-          : ""
-      }
-      <article class="command-stage-card command-room-entry-card">
-        <span class="mini-label">Room Entry</span>
-        <h3>${roomLabel}</h3>
-        <p class="panel-copy">Server: <strong>${connectionStatus}</strong> · signed-in players connect automatically.</p>
-        <p class="panel-copy">${
-          syncedRoom === null
-            ? "Enter a room name, then create it or join an idle room."
-            : hasActiveSyncedRound
-              ? `Live phase: ${phaseLabel}. Room entry is locked until the round returns to idle.`
-              : "The room is idle. You can create, join, ready up, or add a bot from here."
-        }</p>
-        <label class="field">
-          <span>Room ID</span>
-          <input id="online-room-id" type="text" value="${roomIdInput}" />
-        </label>
-        <div class="button-row compact-button-row command-room-buttons">
-          <button id="online-create-room" class="primary-button" ${canChangeRooms ? "" : "disabled"}>Create Room</button>
-          <button id="online-join-room" class="secondary-button" ${canChangeRooms ? "" : "disabled"}>Join Room</button>
-          ${canToggleReady ? `<button id="online-toggle-ready" class="secondary-button">${connectedPlayer?.isReady ? "Set Not Ready" : "Set Ready"}</button>` : ""}
-          ${canAddTestBot ? `<button id="online-add-test-bot" class="secondary-button">Add Test Bot</button>` : ""}
-          ${showRoomExitActions ? `<button id="online-leave-room" class="secondary-button" ${canLeaveRoom ? "" : "disabled"}>Leave</button>` : ""}
-        </div>
-        <p class="panel-copy">Viewer mode: <strong>${viewerMode}</strong>${syncedRoom === null ? "" : ` · ${seatedCount} seated`}</p>
-        ${
-          disconnectedPlayers.length === 0
-            ? ""
-            : `<p class="panel-copy">Offline: <strong>${disconnectedPlayers.join(", ")}</strong></p>`
-        }
-        ${
-          notReadyPlayers.length === 0 || hasActiveSyncedRound
-            ? ""
-            : `<p class="panel-copy">Not ready: <strong>${notReadyPlayers.join(", ")}</strong></p>`
-        }
-        ${
-          !canStartByRoster && syncedRoom !== null && !hasActiveSyncedRound
-            ? `<p class="panel-copy">Start is locked until 5-7 players are seated and everyone is both connected and ready.</p>`
-            : ""
-        }
-      </article>
-      <article class="command-stage-card command-room-entry-card">
-        <div class="zone-header">
-          <h3>Public Rooms</h3>
-          <button id="online-refresh-room-list" class="secondary-button">Refresh</button>
-        </div>
-        ${
-          availableRooms.length === 0
-            ? `<p class="panel-copy">No public rooms are visible right now.</p>`
-            : `
-              <div class="admin-room-list">
+    <div class="room-entry ${syncedRoom === null ? "" : "room-entry-nested"}">
+      ${syncedRoom === null ? renderFeedback(onlineError) : ""}
+      ${syncedRoom === null
+        ? renderRoomEntry()
+        : `<details id="room-switch-panel" class="client-panel room-switch"><summary>${tr("다른 방 찾기", "Найти другую комнату")}</summary>${renderRoomEntry()}</details>`}
+    </div>
+  `;
+
+  function renderRoomEntry(): string {
+    return `
+      <div class="room-entry-grid">
+        <section class="client-panel">
+          <h2>${tr("방 이름으로 입장", "Вход по названию")}</h2>
+          <form id="online-room-form">
+            <label class="field"><span>${tr("방 이름", "Название комнаты")}</span>
+              <input id="online-room-id" type="text" name="room" value="${escapeHtml(roomIdInput)}" placeholder="${tr("예시 · 주말 민화투", "Например «Пятничная игра»")}" autocomplete="off" required />
+            </label>
+            <div class="room-entry-actions">
+              <button type="submit" id="online-join-room" class="primary-button" ${canChangeRooms ? "" : "disabled"}>${tr("방 입장", "Войти")}</button>
+              <button type="button" id="online-create-room" class="secondary-button" ${canChangeRooms ? "" : "disabled"}>${tr("방 만들기", "Создать комнату")}</button>
+            </div>
+          </form>
+          <p class="panel-copy">${entryHint}</p>
+        </section>
+        <section class="client-panel">
+          <div class="room-list-heading">
+            <h2>${tr("공개 방", "Открытые комнаты")} <span>${availableRooms.length}</span></h2>
+            <button type="button" id="online-refresh-room-list" class="secondary-button">${tr("새로고침", "Обновить")}</button>
+          </div>
+          ${availableRooms.length === 0
+            ? `<p class="room-list-empty">${tr("아직 공개 방이 없어요.", "Открытых комнат пока нет.")}</p>`
+            : `<ul class="room-list">
                 ${availableRooms.map((room) => `
-                  <div class="admin-room-item">
+                  <li>
                     <div>
-                      <strong>${room.roomId}</strong>
-                      <p class="panel-copy">${room.hostName ?? "no host"} · ${room.playerCount} players · ${room.inProgress ? "in progress" : "idle"}</p>
-                      <p class="panel-copy muted">${room.connectedCount} connected · ${room.readyCount} ready</p>
+                      <strong>${escapeHtml(room.roomId)}</strong>
+                      <small>${escapeHtml(room.hostName ?? tr("방장 미정", "Без хозяина"))} ·
+                        ${tr(`${room.playerCount}명`, `Игроков ${room.playerCount}`)} ·
+                        ${room.inProgress ? tr("대전 중", "Игра идёт") : tr(`준비 ${room.readyCount}명`, `Готовы ${room.readyCount}`)}
+                      </small>
                     </div>
                     <div class="button-row compact-button-row">
-                      <button class="secondary-button online-quick-join-room" data-room-id="${room.roomId}" ${isConnected && !room.inProgress ? "" : "disabled"}>Join</button>
-                      ${
-                        isAdmin
-                          ? `<button class="secondary-button admin-start-room-button" data-room-id="${room.roomId}" ${isConnected && !room.inProgress ? "" : "disabled"}>Start</button>
-                             <button class="secondary-button admin-delete-room-button" data-room-id="${room.roomId}" ${isConnected ? "" : "disabled"}>Delete</button>`
-                          : ""
-                      }
+                      <button class="secondary-button online-quick-join-room" data-room-id="${escapeHtml(room.roomId)}" ${canChangeRooms && !room.inProgress ? "" : "disabled"}>${room.inProgress ? tr("대전 중", "Игра идёт") : tr("입장", "Войти")}</button>
+                      ${authUser?.role === "admin"
+                        ? `<button class="secondary-button admin-start-room-button" data-room-id="${escapeHtml(room.roomId)}" ${isConnected && !room.inProgress ? "" : "disabled"}>${tr("시작", "Начать")}</button>
+                           <button class="secondary-button admin-delete-room-button" data-room-id="${escapeHtml(room.roomId)}" ${isConnected ? "" : "disabled"}>${tr("삭제", "Удалить")}</button>`
+                        : ""}
                     </div>
-                  </div>
-                `).join("")}
-              </div>
-            `
-        }
-      </article>
-    </section>
-  `;
+                  </li>`).join("")}
+              </ul>`}
+        </section>
+      </div>
+    `;
+  }
 }
 
 export function renderOnlineRoomMetaPanel(args: OnlineRoomMetaRenderArgs): string {
@@ -158,54 +95,34 @@ export function renderOnlineRoomMetaPanel(args: OnlineRoomMetaRenderArgs): strin
     canManageRoster,
     supportsHostTransfer,
     supportsKickPlayer,
-    sortedPlayers,
-    getPlayerLabel
+    sortedPlayers
   } = args;
 
   return `
-    <section class="panel workspace-secondary-panel room-meta-panel">
-      <div class="section-kicker">
-        <span class="eyebrow">Room Rail</span>
-        <h2>Players (${room.players.length})</h2>
-      </div>
-      <div class="room-rail-summary">
-        <article class="score-card room-rail-card">
-          <h4>Host</h4>
-          <p class="score-line"><strong>${getPlayerLabel(room.hostPlayerId)}</strong></p>
-        </article>
-        <article class="score-card room-rail-card">
-          <h4>Connected</h4>
-          <p class="score-line"><strong>${room.players.filter((player) => player.isConnected).length}/${room.players.length}</strong></p>
-        </article>
-        <article class="score-card room-rail-card">
-          <h4>Ready</h4>
-          <p class="score-line"><strong>${room.players.filter((player) => player.isReady).length}/${room.players.length}</strong></p>
-        </article>
-        <article class="score-card room-rail-card">
-          <h4>Mode</h4>
-          <p class="score-line"><strong>${connectedPlayer === null ? "Spectator" : connectedPlayer.role}</strong></p>
-        </article>
+    <section class="client-panel room-roster">
+      <div class="room-list-heading">
+        <h2>${tr("참가자", "Игроки")} <span>${room.players.length}/7</span></h2>
+        ${connectedPlayer === null ? `<span class="roster-pill">${tr("관전 중", "Просмотр")}</span>` : ""}
       </div>
       <div class="roster-grid">
         ${sortedPlayers.map((player) => `
-          <article class="hand-panel roster-card ${player.isSelf ? "roster-card-self" : ""}">
+          <article class="roster-card ${player.isSelf ? "roster-card-self" : ""}">
             <div class="roster-card-top">
-              <h4>${player.displayName}${player.isSelf ? " · You" : ""}</h4>
-              <span class="mini-label">Seat ${player.seatIndex}</span>
+              <h3>${escapeHtml(player.displayName)}${player.isSelf ? tr(" · 나", " · вы") : ""}</h3>
+              ${player.isHost ? `<span class="roster-pill">${tr("방장", "Хозяин")}</span>` : ""}
             </div>
             <div class="roster-pill-row">
-              <span class="roster-pill ${player.isHost ? "roster-pill-strong" : ""}">${player.isHost ? "Host" : "Guest"}</span>
-              <span class="roster-pill ${player.isReady ? "roster-pill-good" : "roster-pill-muted"}">${player.isReady ? "Ready" : "Not Ready"}</span>
-              <span class="roster-pill ${player.isConnected ? "roster-pill-good" : "roster-pill-danger"}">${player.isConnected ? "Connected" : "Offline"}</span>
-              <span class="roster-pill roster-pill-role">${player.role}</span>
+              <span class="roster-pill ${player.isConnected && player.isReady ? "roster-pill-good" : "roster-pill-muted"}">${getRosterStatus(player)}</span>
             </div>
-            <p class="panel-copy">Public profile only. Hidden account values and balance stay private.</p>
             ${
               canManageRoster && player.playerId !== null && player.playerId !== connectedPlayer?.playerId
-                ? `<div class="button-row">
-                    <button class="secondary-button online-transfer-host-button" data-target-player-id="${player.playerId}" ${supportsHostTransfer ? "" : "disabled"}>Make Host</button>
-                    <button class="secondary-button online-kick-player-button" data-target-player-id="${player.playerId}" ${supportsKickPlayer ? "" : "disabled"}>Kick</button>
-                  </div>`
+                ? `<details class="roster-management" id="roster-actions-${player.seatIndex}">
+                  <summary>${tr("관리", "Управление")}</summary>
+                  <div class="button-row">
+                    <button class="secondary-button online-transfer-host-button" data-target-player-id="${escapeHtml(player.playerId)}" ${supportsHostTransfer ? "" : "disabled"}>${tr("방장 위임", "Назначить хозяином")}</button>
+                    <button class="secondary-button online-kick-player-button" data-target-player-id="${escapeHtml(player.playerId)}" ${supportsKickPlayer ? "" : "disabled"}>${tr("내보내기", "Исключить")}</button>
+                  </div>
+                </details>`
                 : ""
             }
           </article>
@@ -213,4 +130,14 @@ export function renderOnlineRoomMetaPanel(args: OnlineRoomMetaRenderArgs): strin
       </div>
     </section>
   `;
+}
+
+function getRosterStatus(player: RoomView["players"][number]): string {
+  if (!player.isConnected) {
+    return tr("연결 끊김", "Не в сети");
+  }
+  if (player.role === "spectating") {
+    return tr("관전 중", "Наблюдает");
+  }
+  return player.isReady ? tr("준비 완료", "Готов") : tr("준비 중", "Не готов");
 }
